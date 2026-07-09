@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: smart-contract-template-platform
+
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:scp}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Seoul
+    username: ${DB_USERNAME:scp}
+    password: ${DB_PASSWORD:scp}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+        default_batch_fetch_size: 100
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  thymeleaf:
+    prefix: classpath:/templates/
+    suffix: .html
+    cache: false
+
+server:
+  port: ${SERVER_PORT:8080}
+
+scp:
+  aws:
+    region: ${AWS_REGION:ap-northeast-2}
+    s3:
+      bucket: ${S3_BUCKET:scp-contracts}
+      presigned-url-ttl-minutes: ${S3_PRESIGNED_TTL:10}
+  cache:
+    published-template-ttl-minutes: 30
+  jwt:
+    # Dev-only default so the scaffold runs out of the box; must be overridden via
+    # the JWT_SECRET env var (32+ bytes) before this ever runs outside local dev.
+    secret: ${JWT_SECRET:dev-only-change-me-before-any-non-local-deployment-32bytes+}
+    access-token-ttl-minutes: ${JWT_ACCESS_TOKEN_TTL_MINUTES:60}
+
+logging:
+  level:
+    com.scp.platform: DEBUG

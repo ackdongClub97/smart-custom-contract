@@ -1,0 +1,38 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: scp
+      DB_USERNAME: scp
+      DB_PASSWORD: scp
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      AWS_REGION: ap-northeast-2
+      S3_BUCKET: scp-contracts
+    depends_on:
+      - mysql
+      - redis
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: scp
+      MYSQL_USER: scp
+      MYSQL_PASSWORD: scp
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+volumes:
+  mysql-data:
