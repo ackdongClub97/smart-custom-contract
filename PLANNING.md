@@ -239,6 +239,7 @@ Template 선택 → JSON 입력 → 렌더링 → PDF 생성 → 다운로드
                           │ rejectedAt                  │
                           │ rejectionReason             │
                           │ publishedAt                 │
+                          │ scheduledPublishAt          │
                           │ lockVersion (@Version, 낙관적 락)│
                           └─────────┬──────────────────┘
                                     │1          │1
@@ -270,6 +271,7 @@ Template 선택 → JSON 입력 → 렌더링 → PDF 생성 → 다운로드
 - `Variable`도 `Template`이 아니라 **`TemplateVersion`에 종속**됩니다. 변수는 버전마다 추가·삭제·타입 변경이 있을 수 있으므로(예: v1의 `price` → v2의 `amount`), 템플릿 단위로 변수를 관리하면 버전 간 변수 구성 차이를 표현할 수 없습니다.
 - `Template`에는 `status`를 두지 않습니다. "이 템플릿이 현재 PUBLISHED 상태인지"는 별도 컬럼으로 이중 관리하지 않고, **해당 템플릿의 `TemplateVersion` 중 `status = PUBLISHED`인 버전을 조회해서 파생**시킵니다. 이렇게 하면 버전 상태와 템플릿 대표 상태가 어긋나는 정합성 문제 자체가 발생하지 않습니다.
 - `TemplateVersion`에는 `createdBy`(작성자), `reviewRequestedBy/At`(검토 요청자·시각), `approvedBy/At`(승인자·시각), `rejectedBy/At`(반려자·시각), `rejectionReason`(반려 사유), `publishedAt`을 두어 승인 프로세스의 각 단계를 누가 언제, 왜 수행했는지 추적합니다. 승인 시점에는 `approvedBy != createdBy`(자기 승인 방지)를 서비스 계층에서 검증하고, 반려 시점에는 `rejectionReason`이 비어있지 않은지 검증합니다.
+- `scheduledPublishAt`은 REVIEW 요청 시점에 함께 입력하는 선택 필드입니다("사용 가능 예정일"). APPROVE 시점에 새로 입력받지 않고 REVIEW 요청 시 값을 그대로 유지시켜, 승인권자가 "내용"과 "언제부터 공개할지"를 한 묶음으로 검토·승인하도록 합니다 (9.3절 "예약 발행" 참고).
 - `lockVersion`은 JPA의 `@Version` 필드로, 버전 번호를 나타내는 비즈니스 필드 `versionNo`(v1, v2, v3...)와는 별개입니다. 동일 `TemplateVersion` 로우를 두 관리자가 동시에 편집할 때 낙관적 락으로 충돌을 감지합니다.
 - `User`는 `@ManyToOne` 연관관계가 아니라 `id` 값만 저장하는 방식으로 참조됩니다(예: `TemplateVersion.createdBy`, `Contract.memberId`는 그냥 `Long`). 인증/인가 세부 사항은 10장을 참고하세요.
 
@@ -293,7 +295,8 @@ REJECTED → APPROVED  (X)  ← 반려된 버전은 그 자체로 되살릴 수 
 
 ### 9.3 부가 규칙
 
-- **PUBLISHED 단일성**: 한 `Template`에는 동시에 하나의 `TemplateVersion`만 PUBLISHED 상태일 수 있습니다. 새 버전이 `APPROVED → PUBLISHED`로 전이되는 순간, 같은 Template의 기존 PUBLISHED 버전은 트랜잭션 내에서 자동으로 `ARCHIVED` 처리됩니다.
+- **PUBLISHED 단일성**: 한 `Template`에는 동시에 하나의 `TemplateVersion`만 PUBLISHED 상태일 수 있습니다. 새 버전이 `APPROVED → PUBLISHED`로 전이되는 순간, 같은 Template의 기존 PUBLISHED 버전은 트랜잭션 내에서 자동으로 `ARCHIVED` 처리됩니다. 이 규칙은 수동 PUBLISH든 아래 "예약 발행"에 의한 자동 PUBLISH든 동일하게 적용됩니다(같은 서비스 메서드를 거치기 때문).
+- **예약 발행**: REVIEW를 요청할 때 "사용 가능 예정일"(`scheduledPublishAt`)을 선택적으로 함께 입력할 수 있습니다. 값을 지정하면 승인권자는 내용과 예정일을 한 묶음으로 검토·승인하게 되고, APPROVE 시점에 별도로 날짜를 다시 입력받지 않습니다. 승인(APPROVED) 이후 예정일이 도래하면 스케줄러가 주기적으로(기본 60초, `scp.scheduled-publish.check-interval-ms`) APPROVED 상태이면서 예정일이 지난 버전을 찾아 자동으로 PUBLISH 전이시킵니다. `scheduledPublishAt`을 지정하지 않고 REVIEW를 요청한 경우에는 기존과 동일하게 승인권자가 수동으로 PUBLISH 액션을 호출해야 합니다. 즉 예약 발행은 수동 PUBLISH를 대체하는 게 아니라 선택지를 하나 추가하는 것이며, 예정일이 설정돼 있어도 승인권자가 그 전에 수동으로 즉시 PUBLISH하는 것은 언제든 가능합니다.
 - **REVIEW 중 편집**: REVIEW 상태인 버전은 직접 수정할 수 없습니다. 관리자가 편집을 시작하면 해당 버전을 복사해 새 DRAFT 버전을 생성하고, REVIEW 중이던 버전은 그대로 승인 절차를 진행합니다. 즉 하나의 Template이 "REVIEW 중인 버전"과 "편집 중인 새 DRAFT 버전"을 동시에 가질 수 있습니다.
 - **자기 승인 금지**: `REVIEW → APPROVED` 전이 시 요청자(`approvedBy`)가 해당 버전의 `createdBy`(또는 `reviewRequestedBy`)와 동일하면 전이를 거부합니다.
 - **반려 흐름**: 검토자는 `REVIEW → REJECTED`로 전이시킬 수 있으며, 이때 `rejectionReason`을 필수로 입력해야 합니다(비어 있으면 전이 자체를 거부). `REJECTED`는 `ARCHIVED`와 마찬가지로 더 이상 다른 상태로 전이하지 않는 종단 상태입니다. 반려된 내용을 고치려면 해당 버전을 직접 되돌리지 않고, "REVIEW 중 편집"과 동일한 방식으로 새 DRAFT 버전을 분기 생성해 재작성합니다.
@@ -306,6 +309,7 @@ REJECTED → APPROVED  (X)  ← 반려된 버전은 그 자체로 되살릴 수 
 - 자기 승인 시도는 `SelfApprovalNotAllowedException` 등으로 별도 처리합니다.
 - 반려 사유 누락은 `IllegalArgumentException`(400)으로 처리해 `REJECTED` 전이 자체가 성립하지 않도록 합니다.
 - 상태가 `PUBLISHED`로 바뀌는 시점(및 기존 PUBLISHED 버전이 자동 ARCHIVED되는 시점)에 Redis 캐시를 갱신(또는 무효화)합니다.
+- 예약 발행은 `@Scheduled` 폴링 컴포넌트가 담당합니다: "APPROVED이면서 `scheduledPublishAt`이 현재 시각 이전인 버전"을 주기적으로 조회해, 각 버전마다 PUBLISH를 수행하는 서비스 메서드를 호출합니다. 한 버전의 발행이 실패해도(예: 낙관적 락 충돌) 나머지 버전 처리를 막지 않도록 버전 단위로 예외를 격리합니다.
 
 ---
 
@@ -351,7 +355,7 @@ JWT(Json Web Token) 기반 Stateless 인증을 사용합니다. 서버에 세션
 | GET | `/api/templates/{id}` | 템플릿 상세 조회 |
 | PUT | `/api/templates/{id}` | 템플릿 수정 → 새 버전 생성 |
 | GET | `/api/templates/{id}/versions` | 버전 이력 조회 |
-| PATCH | `/api/templates/{id}/versions/{versionId}/status` | 상태 전이 요청 (REVIEW/APPROVE/REJECT/PUBLISH/ARCHIVE). REJECT 시 요청 본문에 반려 사유(`reason`)를 필수로 포함 |
+| PATCH | `/api/templates/{id}/versions/{versionId}/status` | 상태 전이 요청 (REVIEW/APPROVE/REJECT/PUBLISH/ARCHIVE). REJECT 시 반려 사유(`reason`) 필수. REVIEW 시 사용 가능 예정일(`scheduledPublishAt`) 선택적으로 포함 가능 |
 | POST | `/api/templates/{id}/variables` | 변수 등록 |
 | GET | `/api/templates/published` | PUBLISHED 템플릿 목록 (Redis 캐시 적용) |
 | POST | `/api/contracts` | 계약 생성 (templateVersionId + JSON 데이터) |

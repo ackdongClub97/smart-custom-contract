@@ -8,6 +8,7 @@ import com.scp.platform.common.exception.ImmutableVersionException;
 import com.scp.platform.common.exception.InvalidRequestException;
 import com.scp.platform.common.exception.SelfApprovalNotAllowedException;
 import com.scp.platform.template.Template;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -113,6 +114,63 @@ class TemplateVersionTest {
         assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.REJECTED);
         assertThat(version.getRejectedBy()).isEqualTo(APPROVER_ID);
         assertThat(version.getRejectionReason()).isEqualTo("문구 수정 필요");
+    }
+
+    @Test
+    void scheduledPublishAtGivenAtReviewTimeCarriesThroughApproval() {
+        TemplateVersion version = newDraft();
+        LocalDateTime scheduledPublishAt = LocalDateTime.now().plusDays(3);
+        version.requestReview(AUTHOR_ID, scheduledPublishAt);
+
+        assertThat(version.getScheduledPublishAt()).isEqualTo(scheduledPublishAt);
+
+        // approve() takes no date argument — the value set at REVIEW time must survive
+        // untouched, since re-specifying it at APPROVE would defeat the point of reviewing
+        // content and publish date as one package.
+        version.approve(APPROVER_ID);
+        assertThat(version.getScheduledPublishAt()).isEqualTo(scheduledPublishAt);
+        assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.APPROVED);
+    }
+
+    @Test
+    void requestingReviewWithAPastScheduledPublishDateIsRejected() {
+        TemplateVersion version = newDraft();
+        LocalDateTime past = LocalDateTime.now().minusMinutes(1);
+
+        assertThatThrownBy(() -> version.requestReview(AUTHOR_ID, past))
+                .isInstanceOf(InvalidRequestException.class);
+        assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.DRAFT);
+    }
+
+    @Test
+    void requestingReviewWithoutAScheduledDateLeavesItNull() {
+        TemplateVersion version = newDraft();
+        version.requestReview(AUTHOR_ID);
+
+        assertThat(version.getScheduledPublishAt()).isNull();
+    }
+
+    @Test
+    void manualPublishStillWorksWhenNoScheduleWasSet() {
+        TemplateVersion version = approvedVersion();
+        assertThat(version.getScheduledPublishAt()).isNull();
+
+        version.publish();
+
+        assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.PUBLISHED);
+    }
+
+    @Test
+    void manualPublishStillWorksEvenWithAFutureScheduleSet() {
+        // An approver must always be able to release early — the schedule is a floor
+        // ("no earlier than"), not a lock.
+        TemplateVersion version = newDraft();
+        version.requestReview(AUTHOR_ID, LocalDateTime.now().plusDays(3));
+        version.approve(APPROVER_ID);
+
+        version.publish();
+
+        assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.PUBLISHED);
     }
 
     @Test

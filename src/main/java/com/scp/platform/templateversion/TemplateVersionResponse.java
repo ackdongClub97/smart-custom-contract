@@ -26,6 +26,7 @@ public record TemplateVersionResponse(
         LocalDateTime rejectedAt,
         String rejectionReason,
         LocalDateTime publishedAt,
+        LocalDateTime scheduledPublishAt,
         Long lockVersion
 ) {
     public static TemplateVersionResponse of(TemplateVersion v) {
@@ -45,6 +46,7 @@ public record TemplateVersionResponse(
                 v.getRejectedAt(),
                 v.getRejectionReason(),
                 v.getPublishedAt(),
+                v.getScheduledPublishAt(),
                 v.getLockVersion()
         );
     }

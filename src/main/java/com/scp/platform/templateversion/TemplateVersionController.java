@@ -49,7 +49,7 @@ public class TemplateVersionController {
         TemplateVersion result = switch (request.action()) {
             case REVIEW -> {
                 requireAnyRole(authentication, "EDITOR", "ADMIN");
-                yield templateVersionService.requestReview(versionId, userId);
+                yield templateVersionService.requestReview(versionId, userId, request.scheduledPublishAt());
             }
             case APPROVE -> {
                 requireAnyRole(authentication, "APPROVER", "ADMIN");

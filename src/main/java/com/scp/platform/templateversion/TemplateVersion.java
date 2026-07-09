@@ -70,6 +70,14 @@ public class TemplateVersion {
 
     private LocalDateTime publishedAt;
 
+    /**
+     * Optional — set when REVIEW is requested, so an approver reviews the content and the
+     * intended publish date together. Carries unchanged through APPROVED; once it arrives,
+     * TemplateVersionPublishScheduler auto-publishes (see PLANNING.md 9.3 "예약 발행").
+     * Manual PUBLISH still works regardless of whether this is set, e.g. to release early.
+     */
+    private LocalDateTime scheduledPublishAt;
+
     @Version
     private Long lockVersion;
 
@@ -91,9 +99,22 @@ public class TemplateVersion {
     }
 
     public void requestReview(Long requestedBy) {
+        requestReview(requestedBy, null);
+    }
+
+    /**
+     * scheduledPublishAt is optional — null means "wait for a manual PUBLISH action later".
+     * Set here (not at APPROVE) so the approver reviews the content and the intended
+     * publish date as one package, and approving doesn't require re-specifying it.
+     */
+    public void requestReview(Long requestedBy, LocalDateTime scheduledPublishAt) {
+        if (scheduledPublishAt != null && scheduledPublishAt.isBefore(LocalDateTime.now())) {
+            throw new InvalidRequestException("사용 가능 예정일은 현재 시각 이후여야 합니다.");
+        }
         transitionTo(TemplateVersionStatus.REVIEW);
         this.reviewRequestedBy = requestedBy;
         this.reviewRequestedAt = LocalDateTime.now();
+        this.scheduledPublishAt = scheduledPublishAt;
     }
 
     public void approve(Long approvedBy) {

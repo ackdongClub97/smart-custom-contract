@@ -2,6 +2,7 @@ package com.scp.platform.templateversion;
 
 import com.scp.platform.template.Template;
 import com.scp.platform.template.TemplateRepository;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -39,9 +40,9 @@ public class TemplateVersionService {
     }
 
     @Transactional
-    public TemplateVersion requestReview(Long versionId, Long requestedBy) {
+    public TemplateVersion requestReview(Long versionId, Long requestedBy, LocalDateTime scheduledPublishAt) {
         TemplateVersion version = getVersion(versionId);
-        version.requestReview(requestedBy);
+        version.requestReview(requestedBy, scheduledPublishAt);
         return version;
     }
 
@@ -63,6 +64,12 @@ public class TemplateVersionService {
      * Publishing enforces PUBLISHED single-ownership per template (PLANNING.md 9.3
      * "PUBLISHED 단일성"): any existing PUBLISHED version of the same template is
      * archived in the same transaction before the new one goes live.
+     *
+     * Called both for a manual PUBLISH action and by TemplateVersionPublishScheduler once
+     * a version's scheduledPublishAt arrives — the scheduler calls this method (a
+     * different bean's public method, going through the real Spring proxy) rather than
+     * duplicating this logic, so both paths get the same single-ownership guarantee and
+     * cache eviction.
      */
     @Transactional
     @CacheEvict(cacheNames = PUBLISHED_CACHE, key = "#versionId")
