@@ -1,5 +1,6 @@
 package com.scp.platform.templateversion;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.Arrays;
 import java.util.List;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/templates/{templateId}/versions")
+@Tag(name = "TemplateVersion", description = "버전 이력 조회 및 상태 전이(REVIEW/APPROVE/REJECT/PUBLISH/ARCHIVE)")
 public class TemplateVersionController {
 
     private final TemplateVersionService templateVersionService;

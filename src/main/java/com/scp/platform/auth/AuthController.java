@@ -1,5 +1,7 @@
 package com.scp.platform.auth;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -12,6 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/auth")
+@Tag(name = "Auth", description = "회원가입 / 로그인")
+@SecurityRequirements // overrides OpenApiConfig's global bearerAuth requirement — these endpoints need no token
 public class AuthController {
 
     private final AuthService authService;

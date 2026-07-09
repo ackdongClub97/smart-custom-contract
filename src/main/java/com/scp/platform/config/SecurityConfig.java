@@ -50,6 +50,11 @@ public class SecurityConfig {
                         // again — clobbering the original 403 with a 401 from jwtAuthenticationEntryPoint.
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                        // Only "health" is exposed over HTTP by Boot's default
+                        // management.endpoints.web.exposure.include, so this doesn't open up
+                        // the rest of Actuator (env, beans, etc.) — those stay behind auth.
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // Coarse gate only: any of these three may call the endpoint at all.
                         // TemplateVersionController enforces the actual per-action role
                         // (REVIEW needs EDITOR, APPROVE/REJECT/PUBLISH/ARCHIVE need APPROVER)

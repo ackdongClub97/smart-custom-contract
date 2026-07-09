@@ -3,6 +3,7 @@ package com.scp.platform.template;
 import com.scp.platform.templateversion.TemplateVersion;
 import com.scp.platform.templateversion.TemplateVersionResponse;
 import com.scp.platform.templateversion.TemplateVersionService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/templates")
+@Tag(name = "Template", description = "템플릿 생성/조회/수정, PUBLISHED 목록 조회")
 public class TemplateController {
 
     private final TemplateService templateService;

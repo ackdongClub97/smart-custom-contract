@@ -1,5 +1,6 @@
 package com.scp.platform.contract;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/contracts")
+@Tag(name = "Contract", description = "계약 생성/조회/다운로드")
 public class ContractController {
 
     private final ContractService contractService;
