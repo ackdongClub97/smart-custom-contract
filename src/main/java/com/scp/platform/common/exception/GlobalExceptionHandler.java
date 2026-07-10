@@ -2,6 +2,7 @@ package com.scp.platform.common.exception;
 
 import com.scp.platform.auth.EmailAlreadyExistsException;
 import com.scp.platform.auth.InvalidCredentialsException;
+import com.scp.platform.docx.WordConversionException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -56,6 +57,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ErrorResponse> handleInvalidCredentials(InvalidCredentialsException ex) {
         return build(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler(WordConversionException.class)
+    public ResponseEntity<ErrorResponse> handleWordConversion(WordConversionException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message) {

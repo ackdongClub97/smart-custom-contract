@@ -60,6 +60,7 @@ public class SecurityConfig {
                         // (REVIEW needs EDITOR, APPROVE/REJECT/PUBLISH/ARCHIVE need APPROVER)
                         // since that distinction lives in the request body, not the URL.
                         .requestMatchers(HttpMethod.PATCH, "/api/templates/*/versions/*/status").hasAnyRole("EDITOR", "APPROVER", "ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/templates/*/versions/*/validity-period").hasAnyRole("EDITOR", "APPROVER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/templates/**").hasAnyRole("EDITOR", "ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/templates/**").hasAnyRole("EDITOR", "ADMIN")
                         .requestMatchers("/api/contracts/**").hasAnyRole("USER", "ADMIN")

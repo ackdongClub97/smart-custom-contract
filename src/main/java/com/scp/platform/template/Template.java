@@ -28,11 +28,20 @@ public class Template {
     @Column(nullable = false)
     private String title;
 
+    /**
+     * Free-text classification (e.g. "재료비", "인건비") — scopes nothing by itself today,
+     * but groups templates that represent the same "kind" of contract across separate
+     * Template rows (as opposed to versions of one Template, which already share a title).
+     */
+    @Column(nullable = false)
+    private String category;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    public Template(String title) {
+    public Template(String title, String category) {
         this.title = title;
+        this.category = category;
         this.createdAt = LocalDateTime.now();
     }
 

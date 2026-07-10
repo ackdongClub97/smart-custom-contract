@@ -23,10 +23,10 @@ public class ContractService {
 
     public Contract createContract(Long templateVersionId, Long memberId, Map<String, Object> data) {
         ContractLifecycleService.PendingContract pending =
-                contractLifecycleService.createPending(templateVersionId, memberId);
+                contractLifecycleService.createPending(templateVersionId, memberId, data);
         Long contractId = pending.contract().getId();
         try {
-            String renderedHtml = pdfRenderService.renderHtml(pending.templateHtml(), data);
+            String renderedHtml = pdfRenderService.renderHtml(pending.templateHtml(), pending.effectiveData());
             byte[] pdfBytes = pdfRenderService.renderPdf(renderedHtml);
             String objectKey = s3StorageService.uploadPdf(pdfBytes, contractId);
             return contractLifecycleService.markCompleted(contractId, objectKey);
@@ -34,6 +34,18 @@ public class ContractService {
             contractLifecycleService.markFailed(contractId);
             throw e;
         }
+    }
+
+    /**
+     * Renders the same HTML createContract would, with the same validation (required
+     * variables present, template PUBLISHED), but persists nothing — no Contract row, no
+     * PDF, no S3 upload. Lets a USER visually confirm the content before actually
+     * committing to createContract (PLANNING.md 5.2 "미리보기(HTML 렌더링) 확인").
+     */
+    public String previewContract(Long templateVersionId, Map<String, Object> data) {
+        ContractLifecycleService.EffectiveContractInput input =
+                contractLifecycleService.prepareInput(templateVersionId, data);
+        return pdfRenderService.renderHtml(input.templateVersion().getHtml(), input.effectiveData());
     }
 
     public Contract getContract(Long contractId) {

@@ -1,8 +1,9 @@
 package com.scp.platform.templateversion;
 
+import com.scp.platform.common.exception.InvalidRequestException;
 import com.scp.platform.template.Template;
 import com.scp.platform.template.TemplateRepository;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -19,31 +20,79 @@ public class TemplateVersionService {
     private final TemplateRepository templateRepository;
     private final TemplateVersionRepository templateVersionRepository;
 
+    /**
+     * validFrom/validTo are entered here — at creation — rather than at REVIEW/APPROVE,
+     * since it's the author (EDITOR) who should decide the usage period, not the approver
+     * rubber-stamping it later (PLANNING.md 9.3 "예약 발행"). This is always a brand-new
+     * Template with no prior versions, so the overlap check trivially passes here — it's
+     * kept for symmetry with branchNewDraft rather than special-cased away.
+     */
     @Transactional
-    public TemplateVersion createInitialVersion(Long templateId, String html, Long createdBy) {
+    public TemplateVersion createInitialVersion(
+            Long templateId, String html, Long createdBy, LocalDate validFrom, LocalDate validTo) {
         Template template = getTemplate(templateId);
-        TemplateVersion version = new TemplateVersion(template, 1, html, createdBy);
+        checkNoOverlap(templateId, null, validFrom, validTo);
+        TemplateVersion version = new TemplateVersion(template, 1, html, createdBy, validFrom, validTo);
         return templateVersionRepository.save(version);
     }
 
     /**
      * Editing a REVIEW/APPROVED/PUBLISHED version never mutates it in place; it branches
      * a new DRAFT version so the in-flight approval (or the live PUBLISHED version) is
-     * left untouched. See PLANNING.md 9.3 "REVIEW 중 편집".
+     * left untouched. See PLANNING.md 9.3 "REVIEW 중 편집". validFrom/validTo are entered
+     * here (by the EDITOR branching the new version), same reasoning as createInitialVersion.
      */
     @Transactional
-    public TemplateVersion branchNewDraft(Long fromVersionId, String html, Long createdBy) {
+    public TemplateVersion branchNewDraft(
+            Long fromVersionId, String html, Long createdBy, LocalDate validFrom, LocalDate validTo) {
         TemplateVersion source = getVersion(fromVersionId);
-        int nextVersionNo = templateVersionRepository.findMaxVersionNo(source.getTemplate().getId()) + 1;
-        TemplateVersion draft = new TemplateVersion(source.getTemplate(), nextVersionNo, html, createdBy);
+        Long templateId = source.getTemplate().getId();
+        checkNoOverlap(templateId, null, validFrom, validTo);
+        int nextVersionNo = templateVersionRepository.findMaxVersionNo(templateId) + 1;
+        TemplateVersion draft = new TemplateVersion(source.getTemplate(), nextVersionNo, html, createdBy, validFrom, validTo);
         return templateVersionRepository.save(draft);
     }
 
+    /** Content and usage period are already fixed at creation — REVIEW is submission only. */
     @Transactional
-    public TemplateVersion requestReview(Long versionId, Long requestedBy, LocalDateTime scheduledPublishAt) {
+    public TemplateVersion requestReview(Long versionId, Long requestedBy) {
         TemplateVersion version = getVersion(versionId);
-        version.requestReview(requestedBy, scheduledPublishAt);
+        version.requestReview(requestedBy);
         return version;
+    }
+
+    /**
+     * Corrects a version's usage period after REVIEW/APPROVE/PUBLISH — see
+     * TemplateVersion#updateValidityPeriod for why this stays open past PUBLISHED.
+     */
+    @Transactional
+    @CacheEvict(cacheNames = PUBLISHED_CACHE, key = "#versionId")
+    public TemplateVersion updateValidityPeriod(Long versionId, LocalDate validFrom, LocalDate validTo) {
+        TemplateVersion version = getVersion(versionId);
+        checkNoOverlap(version.getTemplate().getId(), version.getId(), validFrom, validTo);
+        version.updateValidityPeriod(validFrom, validTo);
+        return version;
+    }
+
+    /**
+     * Same-template-only scope (PLANNING.md 9.3 "예약 발행"): two different Templates can
+     * share a category and freely have overlapping usage periods — only versions of the
+     * SAME Template must not conflict, since only one of them can ever be "the" active
+     * contract text for that Template at a given moment. excludeVersionId is null for a
+     * not-yet-persisted version (create/branch time) — see the repository query.
+     */
+    private void checkNoOverlap(Long templateId, Long excludeVersionId, LocalDate validFrom, LocalDate validTo) {
+        if (validFrom == null && validTo == null) {
+            return;
+        }
+        List<TemplateVersion> siblings = templateVersionRepository.findActiveSiblingsExcluding(templateId, excludeVersionId);
+        for (TemplateVersion sibling : siblings) {
+            if (sibling.overlapsWith(validFrom, validTo)) {
+                throw new InvalidRequestException(
+                        "사용 기간이 v" + sibling.getVersionNo() + "(" + sibling.getStatus() + ")와 겹칩니다: "
+                                + sibling.getValidFrom() + " ~ " + sibling.getValidTo());
+            }
+        }
     }
 
     @Transactional
@@ -66,10 +115,9 @@ public class TemplateVersionService {
      * archived in the same transaction before the new one goes live.
      *
      * Called both for a manual PUBLISH action and by TemplateVersionPublishScheduler once
-     * a version's scheduledPublishAt arrives — the scheduler calls this method (a
-     * different bean's public method, going through the real Spring proxy) rather than
-     * duplicating this logic, so both paths get the same single-ownership guarantee and
-     * cache eviction.
+     * a version's validFrom arrives — the scheduler calls this method (a different bean's
+     * public method, going through the real Spring proxy) rather than duplicating this
+     * logic, so both paths get the same single-ownership guarantee and cache eviction.
      */
     @Transactional
     @CacheEvict(cacheNames = PUBLISHED_CACHE, key = "#versionId")

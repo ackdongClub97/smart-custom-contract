@@ -1,6 +1,6 @@
 package com.scp.platform.templateversion;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -9,8 +9,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Polls for APPROVED versions whose scheduledPublishAt has arrived and publishes them
- * (see PLANNING.md 9.3 "예약 발행"). Deliberately calls templateVersionService.publish(id)
+ * Polls for APPROVED versions whose validFrom (usage period start) has arrived and
+ * publishes them (see PLANNING.md 9.3 "예약 발행"). Deliberately calls
+ * templateVersionService.publish(id)
  * — a different bean's public method, invoked through its real Spring proxy — rather than
  * duplicating the publish logic here, so scheduled and manual publishing both go through
  * the same PUBLISHED single-ownership guarantee and cache eviction (see that method).
@@ -29,12 +30,12 @@ public class TemplateVersionPublishScheduler {
 
     @Scheduled(fixedDelayString = "${scp.scheduled-publish.check-interval-ms:60000}")
     public void publishDueVersions() {
-        List<TemplateVersion> due = templateVersionRepository.findDueForScheduledPublish(LocalDateTime.now());
+        List<TemplateVersion> due = templateVersionRepository.findDueForScheduledPublish(LocalDate.now());
         for (TemplateVersion version : due) {
             try {
                 templateVersionService.publish(version.getId());
-                log.info("예약 발행 완료: templateVersionId={}, scheduledPublishAt={}",
-                        version.getId(), version.getScheduledPublishAt());
+                log.info("예약 발행 완료: templateVersionId={}, validFrom={}",
+                        version.getId(), version.getValidFrom());
             } catch (RuntimeException e) {
                 log.error("예약 발행 실패: templateVersionId={}", version.getId(), e);
             }

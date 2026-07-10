@@ -1,5 +1,7 @@
 package com.scp.platform.templateversion;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -26,7 +28,8 @@ public record TemplateVersionResponse(
         LocalDateTime rejectedAt,
         String rejectionReason,
         LocalDateTime publishedAt,
-        LocalDateTime scheduledPublishAt,
+        @JsonFormat(pattern = "yyyyMMdd") LocalDate validFrom,
+        @JsonFormat(pattern = "yyyyMMdd") LocalDate validTo,
         Long lockVersion
 ) {
     public static TemplateVersionResponse of(TemplateVersion v) {
@@ -46,7 +49,8 @@ public record TemplateVersionResponse(
                 v.getRejectedAt(),
                 v.getRejectionReason(),
                 v.getPublishedAt(),
-                v.getScheduledPublishAt(),
+                v.getValidFrom(),
+                v.getValidTo(),
                 v.getLockVersion()
         );
     }

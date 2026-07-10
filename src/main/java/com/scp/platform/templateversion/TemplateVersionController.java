@@ -49,7 +49,7 @@ public class TemplateVersionController {
         TemplateVersion result = switch (request.action()) {
             case REVIEW -> {
                 requireAnyRole(authentication, "EDITOR", "ADMIN");
-                yield templateVersionService.requestReview(versionId, userId, request.scheduledPublishAt());
+                yield templateVersionService.requestReview(versionId, userId);
             }
             case APPROVE -> {
                 requireAnyRole(authentication, "APPROVER", "ADMIN");
@@ -68,6 +68,25 @@ public class TemplateVersionController {
                 yield templateVersionService.archive(versionId);
             }
         };
+        return ResponseEntity.ok(TemplateVersionResponse.of(result));
+    }
+
+    /**
+     * validFrom/validTo are normally set at content-creation time (POST/PUT on
+     * TemplateController) — this endpoint is how you correct them afterward, through
+     * REVIEW/APPROVE/PUBLISH, without branching a new version (see
+     * TemplateVersion#updateValidityPeriod). Open to EDITOR/APPROVER/ADMIN alike since
+     * it's a data correction, not an approval decision.
+     */
+    @PatchMapping("/{versionId}/validity-period")
+    public ResponseEntity<TemplateVersionResponse> updateValidityPeriod(
+            Authentication authentication,
+            @PathVariable Long templateId,
+            @PathVariable Long versionId,
+            @RequestBody ValidityPeriodUpdateRequest request) {
+        requireAnyRole(authentication, "EDITOR", "APPROVER", "ADMIN");
+        TemplateVersion result = templateVersionService.updateValidityPeriod(
+                versionId, request.validFrom(), request.validTo());
         return ResponseEntity.ok(TemplateVersionResponse.of(result));
     }
 

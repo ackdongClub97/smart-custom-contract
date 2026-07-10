@@ -41,12 +41,13 @@
 
 | 분류 | 요구사항 |
 |---|---|
-| 템플릿 설계 | 관리자가 텍스트, 표, 이미지, 서명란, 체크박스, 날짜 등의 요소를 화면에서 배치하여 템플릿을 만들 수 있어야 한다 |
+| 템플릿 설계 | 관리자가 텍스트, 표, 이미지, 서명란, 체크박스, 날짜 등의 요소를 화면에서 배치하여 템플릿을 만들 수 있어야 한다. 템플릿 생성 시 "재료비", "인건비" 같은 category를 지정해 분류할 수 있어야 한다. 내용은 HTML을 직접 입력하거나, 워드(.docx) 파일을 업로드해 자동으로 HTML 변환할 수 있어야 한다 — 단 둘 중 하나만 입력 가능하다 |
 | 변수 관리 | 템플릿 **버전** 내 `{{variableName}}` 형태의 변수를 등록·관리하고, 렌더링 시 실제 값으로 치환할 수 있어야 한다. 변수는 버전에 종속되므로 버전마다 변수 구성(추가/삭제/타입 변경)이 달라질 수 있다 |
 | 버전 관리 | 템플릿이 수정될 때마다 새 버전이 생성되어야 하며, 기존 계약은 생성 당시의 버전을 그대로 유지해야 한다. REVIEW 중인 버전을 편집하려는 경우에도 해당 버전을 직접 고치지 않고 새 DRAFT 버전을 분기 생성한다 |
 | 승인 프로세스 | 템플릿(버전)은 DRAFT → REVIEW → APPROVED → PUBLISHED → ARCHIVED 상태를 거쳐야 하며, PUBLISHED 상태만 실제 계약 생성에 사용 가능하다. 한 템플릿에는 동시에 하나의 PUBLISHED 버전만 존재할 수 있으며, 새 버전이 PUBLISHED로 전이되면 기존 PUBLISHED 버전은 자동으로 ARCHIVED 처리된다. REVIEW 단계에서 검토자가 반려하면 REJECTED로 전이하며, 반려 사유(rejectionReason)를 필수로 기록한다 |
 | 계약 생성 | 승인된 템플릿 버전 + JSON 데이터를 조합해 HTML 렌더링 후 PDF로 변환할 수 있어야 한다 |
 | 이력 조회 | 특정 계약이 어떤 템플릿 버전으로 생성되었는지 추적 가능해야 한다 |
+| 사용 기간 관리 | 템플릿 버전마다 사용 기간(validFrom~validTo)을 지정할 수 있어야 하며, 같은 템플릿의 다른 버전과 기간이 겹치면 안 된다. 사용 기간은 승인·발행 이후에도 수정 가능해야 한다. 사용 시작일이 도래하면 자동으로 PUBLISHED 상태가 되어야 한다 |
 
 ### 3.2 비기능 요구사항
 
@@ -127,8 +128,8 @@ Template 선택 → JSON 입력 → 렌더링 → PDF 생성 → 다운로드
   → 사용 가능한(PUBLISHED) 템플릿 목록 조회
   → 템플릿 선택
   → 변수에 대응하는 값 입력 (JSON 폼)
-  → 미리보기(HTML 렌더링) 확인
-  → 계약 생성 요청
+  → 미리보기(HTML 렌더링) 확인 — `POST /api/contracts/preview` (저장 없이 렌더링만, 필수 변수 검증 동일 적용)
+  → 계약 생성 요청 — `POST /api/contracts`
   → 서버에서 PDF 생성 및 S3 저장
   → 다운로드 링크 제공
 ```
@@ -226,11 +227,11 @@ Template 선택 → JSON 입력 → 렌더링 → PDF 생성 → 다운로드
 ├────────────────┤       ├──────────────────────────┤
 │ id (PK)        │1     N│ id (PK)                   │
 │ title          │───────│ templateId (FK)           │
-│ createdAt      │       │ versionNo                 │
-└────────────────┘       │ html                       │
-  (status 없음.            │ status                     │
-   최신 버전에서 파생)       │ createdBy                  │
-                          │ createdAt                  │
+│ category       │       │ versionNo                 │
+│ createdAt      │       │ html                       │
+└────────────────┘       │ status                     │
+  (status 없음.            │ createdBy                  │
+   최신 버전에서 파생)       │ createdAt                  │
                           │ reviewRequestedBy           │
                           │ reviewRequestedAt           │
                           │ approvedBy                  │
@@ -239,7 +240,8 @@ Template 선택 → JSON 입력 → 렌더링 → PDF 생성 → 다운로드
                           │ rejectedAt                  │
                           │ rejectionReason             │
                           │ publishedAt                 │
-                          │ scheduledPublishAt          │
+                          │ validFrom                   │
+                          │ validTo                     │
                           │ lockVersion (@Version, 낙관적 락)│
                           └─────────┬──────────────────┘
                                     │1          │1
@@ -271,7 +273,8 @@ Template 선택 → JSON 입력 → 렌더링 → PDF 생성 → 다운로드
 - `Variable`도 `Template`이 아니라 **`TemplateVersion`에 종속**됩니다. 변수는 버전마다 추가·삭제·타입 변경이 있을 수 있으므로(예: v1의 `price` → v2의 `amount`), 템플릿 단위로 변수를 관리하면 버전 간 변수 구성 차이를 표현할 수 없습니다.
 - `Template`에는 `status`를 두지 않습니다. "이 템플릿이 현재 PUBLISHED 상태인지"는 별도 컬럼으로 이중 관리하지 않고, **해당 템플릿의 `TemplateVersion` 중 `status = PUBLISHED`인 버전을 조회해서 파생**시킵니다. 이렇게 하면 버전 상태와 템플릿 대표 상태가 어긋나는 정합성 문제 자체가 발생하지 않습니다.
 - `TemplateVersion`에는 `createdBy`(작성자), `reviewRequestedBy/At`(검토 요청자·시각), `approvedBy/At`(승인자·시각), `rejectedBy/At`(반려자·시각), `rejectionReason`(반려 사유), `publishedAt`을 두어 승인 프로세스의 각 단계를 누가 언제, 왜 수행했는지 추적합니다. 승인 시점에는 `approvedBy != createdBy`(자기 승인 방지)를 서비스 계층에서 검증하고, 반려 시점에는 `rejectionReason`이 비어있지 않은지 검증합니다.
-- `scheduledPublishAt`은 REVIEW 요청 시점에 함께 입력하는 선택 필드입니다("사용 가능 예정일"). APPROVE 시점에 새로 입력받지 않고 REVIEW 요청 시 값을 그대로 유지시켜, 승인권자가 "내용"과 "언제부터 공개할지"를 한 묶음으로 검토·승인하도록 합니다 (9.3절 "예약 발행" 참고).
+- `Template.category`는 "재료비", "인건비" 같은 계약서 종류를 나타내는 자유 텍스트 필드입니다. 같은 종류를 표현하기 위해 서로 다른 `Template`(예: "재료비 계약서", "재료비 계약서 v2")을 여러 개 만들 수도 있는데, 이때 그 둘은 `TemplateVersion`으로 이어지지 않는 별개의 `Template` 로우입니다. 다만 사용 기간 겹침 검사(아래 `validFrom`/`validTo` 참고)는 category가 아니라 **같은 Template의 버전들끼리만** 적용됩니다 — category는 지금은 분류·조회용 메타데이터일 뿐, 검증 로직의 스코프는 아닙니다.
+- `validFrom`/`validTo`는 이 버전이 "사용되는 기간"입니다. 시각이 아니라 **날짜만**(`LocalDate`) 가지며, `validTo`는 그 날짜까지 포함(inclusive)입니다. 요청·응답 모두 `yyyyMMdd`(예: `20260801`) 형식의 8자리 숫자 문자열로 주고받습니다 — 멀티파트 생성/수정 엔드포인트는 `@DateTimeFormat(pattern = "yyyyMMdd")`, JSON `validity-period` 엔드포인트는 `@JsonFormat(pattern = "yyyyMMdd")`로 동일하게 맞춰뒀습니다. 둘 다 선택이며(`null` = 그 방향으로 무제한), **템플릿(버전)을 만드는 시점**(`POST /api/templates` 또는 `PUT /api/templates/{id}`)에 작성자(EDITOR)가 함께 입력합니다. 승인 단계(REVIEW/APPROVE)에서 새로 입력받지 않는 이유는 "언제~언제까지 쓸지"를 결정하는 주체가 승인자가 아니라 실제로 계약서를 만들고 쓰는 EDITOR여야 하기 때문입니다. 다른 내용 필드(html 등)와 달리 APPROVED·PUBLISHED 상태에서도 계속 수정 가능합니다 — 실제 일정은 승인 이후에도 바뀌는 경우가 흔하기 때문입니다(9.3절 "예약 발행" 참고). REJECTED·ARCHIVED처럼 이미 끝난 버전에서는 수정할 이유가 없어 막아둡니다.
 - `lockVersion`은 JPA의 `@Version` 필드로, 버전 번호를 나타내는 비즈니스 필드 `versionNo`(v1, v2, v3...)와는 별개입니다. 동일 `TemplateVersion` 로우를 두 관리자가 동시에 편집할 때 낙관적 락으로 충돌을 감지합니다.
 - `User`는 `@ManyToOne` 연관관계가 아니라 `id` 값만 저장하는 방식으로 참조됩니다(예: `TemplateVersion.createdBy`, `Contract.memberId`는 그냥 `Long`). 인증/인가 세부 사항은 10장을 참고하세요.
 
@@ -296,7 +299,8 @@ REJECTED → APPROVED  (X)  ← 반려된 버전은 그 자체로 되살릴 수 
 ### 9.3 부가 규칙
 
 - **PUBLISHED 단일성**: 한 `Template`에는 동시에 하나의 `TemplateVersion`만 PUBLISHED 상태일 수 있습니다. 새 버전이 `APPROVED → PUBLISHED`로 전이되는 순간, 같은 Template의 기존 PUBLISHED 버전은 트랜잭션 내에서 자동으로 `ARCHIVED` 처리됩니다. 이 규칙은 수동 PUBLISH든 아래 "예약 발행"에 의한 자동 PUBLISH든 동일하게 적용됩니다(같은 서비스 메서드를 거치기 때문).
-- **예약 발행**: REVIEW를 요청할 때 "사용 가능 예정일"(`scheduledPublishAt`)을 선택적으로 함께 입력할 수 있습니다. 값을 지정하면 승인권자는 내용과 예정일을 한 묶음으로 검토·승인하게 되고, APPROVE 시점에 별도로 날짜를 다시 입력받지 않습니다. 승인(APPROVED) 이후 예정일이 도래하면 스케줄러가 주기적으로(기본 60초, `scp.scheduled-publish.check-interval-ms`) APPROVED 상태이면서 예정일이 지난 버전을 찾아 자동으로 PUBLISH 전이시킵니다. `scheduledPublishAt`을 지정하지 않고 REVIEW를 요청한 경우에는 기존과 동일하게 승인권자가 수동으로 PUBLISH 액션을 호출해야 합니다. 즉 예약 발행은 수동 PUBLISH를 대체하는 게 아니라 선택지를 하나 추가하는 것이며, 예정일이 설정돼 있어도 승인권자가 그 전에 수동으로 즉시 PUBLISH하는 것은 언제든 가능합니다.
+- **예약 발행**: 템플릿(버전)을 생성/수정할 때(`POST /api/templates`, `PUT /api/templates/{id}`) "사용 기간"(`validFrom`~`validTo`)을 선택적으로 함께 입력할 수 있습니다. 값을 지정하면 REVIEW→APPROVE는 그 내용과 사용 기간을 한 묶음으로 검토·승인하는 절차가 되고, REVIEW/APPROVE 어느 단계에서도 날짜를 다시 입력받지 않습니다. 승인(APPROVED) 이후 `validFrom`이 도래하면 스케줄러가 주기적으로(기본 60초, `scp.scheduled-publish.check-interval-ms`) APPROVED 상태이면서 `validFrom`이 지난 버전을 찾아 자동으로 PUBLISH 전이시킵니다. 날짜를 지정하지 않고 생성한 경우에는 기존과 동일하게 승인권자가 수동으로 PUBLISH 액션을 호출해야 합니다. 즉 예약 발행은 수동 PUBLISH를 대체하는 게 아니라 선택지를 하나 추가하는 것이며, `validFrom`이 설정돼 있어도 승인권자가 그 전에 수동으로 즉시 PUBLISH하는 것은 언제든 가능합니다. `validFrom`/`validTo`는 REVIEW/APPROVE/PUBLISH 이후에도(REJECTED·ARCHIVED 제외) 별도의 `PATCH .../validity-period` 엔드포인트로 계속 수정할 수 있습니다 — 실제 일정은 승인 후에도 바뀌곤 하기 때문입니다.
+- **사용 기간 겹침 금지**: 같은 `Template`에 속한 `TemplateVersion`들 중 APPROVED 또는 PUBLISHED 상태인 버전들끼리는 사용 기간(`validFrom`~`validTo`)이 서로 겹칠 수 없습니다. 생성/수정 시(날짜를 지정한 경우) 및 `validity-period` 수정 시 둘 다 이 검증을 거칩니다. DRAFT·REVIEW·REJECTED·ARCHIVED 상태의 버전은 겹침 검사 대상에서 제외됩니다 — 아직 확정되지 않았거나(DRAFT/REVIEW) 더 이상 유효하지 않은(REJECTED/ARCHIVED) 기간까지 막을 이유가 없기 때문입니다. 이 검사는 **같은 Template 내에서만** 적용되며, `category`가 같다고 해서 서로 다른 Template끼리 겹침을 막지는 않습니다.
 - **REVIEW 중 편집**: REVIEW 상태인 버전은 직접 수정할 수 없습니다. 관리자가 편집을 시작하면 해당 버전을 복사해 새 DRAFT 버전을 생성하고, REVIEW 중이던 버전은 그대로 승인 절차를 진행합니다. 즉 하나의 Template이 "REVIEW 중인 버전"과 "편집 중인 새 DRAFT 버전"을 동시에 가질 수 있습니다.
 - **자기 승인 금지**: `REVIEW → APPROVED` 전이 시 요청자(`approvedBy`)가 해당 버전의 `createdBy`(또는 `reviewRequestedBy`)와 동일하면 전이를 거부합니다.
 - **반려 흐름**: 검토자는 `REVIEW → REJECTED`로 전이시킬 수 있으며, 이때 `rejectionReason`을 필수로 입력해야 합니다(비어 있으면 전이 자체를 거부). `REJECTED`는 `ARCHIVED`와 마찬가지로 더 이상 다른 상태로 전이하지 않는 종단 상태입니다. 반려된 내용을 고치려면 해당 버전을 직접 되돌리지 않고, "REVIEW 중 편집"과 동일한 방식으로 새 DRAFT 버전을 분기 생성해 재작성합니다.
@@ -309,7 +313,8 @@ REJECTED → APPROVED  (X)  ← 반려된 버전은 그 자체로 되살릴 수 
 - 자기 승인 시도는 `SelfApprovalNotAllowedException` 등으로 별도 처리합니다.
 - 반려 사유 누락은 `IllegalArgumentException`(400)으로 처리해 `REJECTED` 전이 자체가 성립하지 않도록 합니다.
 - 상태가 `PUBLISHED`로 바뀌는 시점(및 기존 PUBLISHED 버전이 자동 ARCHIVED되는 시점)에 Redis 캐시를 갱신(또는 무효화)합니다.
-- 예약 발행은 `@Scheduled` 폴링 컴포넌트가 담당합니다: "APPROVED이면서 `scheduledPublishAt`이 현재 시각 이전인 버전"을 주기적으로 조회해, 각 버전마다 PUBLISH를 수행하는 서비스 메서드를 호출합니다. 한 버전의 발행이 실패해도(예: 낙관적 락 충돌) 나머지 버전 처리를 막지 않도록 버전 단위로 예외를 격리합니다.
+- 예약 발행은 `@Scheduled` 폴링 컴포넌트가 담당합니다: "APPROVED이면서 `validFrom`이 오늘(`LocalDate.now()`) 이전이거나 같은 버전"을 주기적으로 조회해, 각 버전마다 PUBLISH를 수행하는 서비스 메서드를 호출합니다. 한 버전의 발행이 실패해도(예: 낙관적 락 충돌) 나머지 버전 처리를 막지 않도록 버전 단위로 예외를 격리합니다.
+- 사용 기간 겹침 검사는 `validTo`가 포함(inclusive)이라는 전제 하에, null을 "그 방향으로 무제한"으로 취급하는 구간 비교(`aStart <= bEnd && bStart <= aEnd`)로 구현합니다. 예를 들어 한 버전이 6/30까지, 다음 버전이 6/30부터면 같은 날을 공유하므로 겹침으로 판정되고, 다음 버전이 7/1부터면 겹치지 않습니다. 겹침이 발견되면 어느 버전(`versionNo`)과 겹치는지 메시지에 포함한 `InvalidRequestException`(400)을 반환합니다.
 
 ---
 
@@ -350,15 +355,17 @@ JWT(Json Web Token) 기반 Stateless 인증을 사용합니다. 서버에 세션
 |---|---|---|
 | POST | `/api/auth/register` | 회원가입 (email, password, role) |
 | POST | `/api/auth/login` | 로그인 → JWT 액세스 토큰 발급 |
-| POST | `/api/templates` | 템플릿 생성 (v1 자동 생성) |
+| POST | `/api/templates` | 템플릿 생성 (`multipart/form-data`: title, category, `html` 또는 `file`(.docx) 중 하나, 사용 기간 `validFrom`/`validTo` 선택 — `yyyyMMdd` 형식, 예: `20260801` — v1 자동 생성). `html`/`file` 둘 다 있거나 둘 다 없으면 400. 사용 기간 지정 시 같은 Template의 APPROVED/PUBLISHED 버전과 겹치면 400 |
 | GET | `/api/templates` | 템플릿 목록 조회 |
 | GET | `/api/templates/{id}` | 템플릿 상세 조회 |
-| PUT | `/api/templates/{id}` | 템플릿 수정 → 새 버전 생성 |
+| PUT | `/api/templates/{id}` | 템플릿 수정 → 새 버전 생성 (`multipart/form-data`: `html` 또는 `file`(.docx) 중 하나, 사용 기간 `validFrom`/`validTo` 선택 — `yyyyMMdd`). html/file 상호 배타 및 겹침 검증 동일 적용 |
 | GET | `/api/templates/{id}/versions` | 버전 이력 조회 |
-| PATCH | `/api/templates/{id}/versions/{versionId}/status` | 상태 전이 요청 (REVIEW/APPROVE/REJECT/PUBLISH/ARCHIVE). REJECT 시 반려 사유(`reason`) 필수. REVIEW 시 사용 가능 예정일(`scheduledPublishAt`) 선택적으로 포함 가능 |
+| PATCH | `/api/templates/{id}/versions/{versionId}/status` | 상태 전이 요청 (REVIEW/APPROVE/REJECT/PUBLISH/ARCHIVE). REJECT 시 반려 사유(`reason`) 필수. REVIEW는 순수 제출 액션으로, 날짜 필드를 받지 않음(사용 기간은 생성/수정 시점에 이미 확정) |
+| PATCH | `/api/templates/{id}/versions/{versionId}/validity-period` | 사용 기간(`validFrom`/`validTo`, JSON body — `yyyyMMdd` 형식 문자열) 수정 — REVIEW/APPROVE/PUBLISH 이후에도 가능(REJECTED/ARCHIVED 제외), 겹침 검증 동일 적용 |
 | POST | `/api/templates/{id}/variables` | 변수 등록 |
 | GET | `/api/templates/published` | PUBLISHED 템플릿 목록 (Redis 캐시 적용) |
-| POST | `/api/contracts` | 계약 생성 (templateVersionId + JSON 데이터) |
+| POST | `/api/contracts/preview` | 계약 미리보기 — 저장 없이 렌더링된 HTML만 반환 (검증은 생성과 동일) |
+| POST | `/api/contracts` | 계약 생성 (templateVersionId + JSON 데이터). 등록된 필수 변수(default 값 없는 Variable)가 데이터에 없으면 400 |
 | GET | `/api/contracts/{id}` | 계약 상세 및 PDF URL 조회 |
 | GET | `/api/contracts/{id}/download` | PDF 다운로드 |
 
@@ -375,6 +382,7 @@ JWT(Json Web Token) 기반 Stateless 인증을 사용합니다. 서버에 세션
 | MySQL | 트랜잭션 무결성이 중요한 계약/버전 데이터에 적합, 관계형 제약조건 활용 |
 | Redis | PUBLISHED 템플릿은 조회는 잦고 변경은 드문 데이터라 캐시 적합도가 높음 |
 | Thymeleaf + OpenHTMLToPDF | 서버사이드에서 HTML을 그대로 PDF로 변환할 수 있어 템플릿 편집 결과와 최종 산출물의 일치성을 보장 |
+| docx4j | 워드(.docx) 업로드 → HTML 변환. 순수 자바 라이브러리라 LibreOffice 같은 외부 프로그램을 서버에 설치할 필요가 없어 배포가 단순함 (jakarta 네임스페이스라 Spring Boot 3과도 호환) |
 | Docker / AWS EC2 | 배포 환경 일관성 확보, 향후 오토스케일링 확장을 고려한 컨테이너화 |
 | S3 | PDF와 같은 정적 바이너리 파일을 DB에 직접 저장하지 않고 분리해 DB 부하와 백업 비용을 줄임 |
 
@@ -390,7 +398,9 @@ JWT(Json Web Token) 기반 Stateless 인증을 사용합니다. 서버에 세션
 | 동시에 두 관리자가 같은 템플릿을 편집해 버전이 꼬임 | 동시 수정 충돌 미감지 | `TemplateVersion`의 `lockVersion`(`@Version`) 필드로 동시 수정 충돌 감지 (본 기획에 이미 반영, 9.3절 참고) |
 | 이미 발급된 계약의 PDF 내용이 템플릿 수정 후 바뀌어 보임 | Contract가 Template을 참조(버전 미고정) | Contract는 반드시 TemplateVersion을 참조하도록 설계 (본 기획에 이미 반영) |
 | 대용량 표/이미지가 포함된 템플릿의 PDF 변환이 느림 | 렌더링 엔진의 동기 처리 | 비동기 처리 + 상태 폴링(또는 WebSocket 알림) 구조 도입 검토 |
-| 변수 타입 불일치로 렌더링 시 예외 발생 (예: date 필드에 문자열 입력) | 클라이언트 입력값 검증 부족 | Variable에 정의된 type 기준으로 서버 측 Bean Validation 및 커스텀 Validator 적용 |
+| 변수 타입 불일치로 렌더링 시 예외 발생 (예: date 필드에 문자열 입력) | 클라이언트 입력값 검증 부족 | Variable에 정의된 type 기준으로 서버 측 Bean Validation 및 커스텀 Validator 적용 (아직 미구현 — 아래 항목과 달리 "타입"까지는 검증하지 않음) |
+| 필수 변수 값이 빠졌는데도 계약이 조용히 생성됨 (해당 자리만 빈 칸으로 렌더링) | 등록된 Variable과 계약 생성 시 넘어온 데이터를 대조하지 않음 | 계약 생성/미리보기 시 `Variable`을 조회해 `defaultValue`가 없는 변수가 데이터에 없으면 `InvalidRequestException`(400)으로 거부. `defaultValue`가 있는 변수는 누락 시 자동으로 채움 (본 기획에 이미 반영, `ContractLifecycleService#resolveEffectiveData`) |
+| 워드로 만든 템플릿에서 `{{변수명}}`이 치환되지 않음 | 타이핑 도중 서식(굵게/색상 등)을 바꾸면 워드가 그 지점에서 텍스트를 별도 run으로 쪼개고, docx4j가 이를 `<span>{{pr</span><span>ice}}</span>`처럼 태그로 나눠 변환해 `PdfRenderService`의 정규식이 태그 경계를 못 건너뜀 | 운영 가이드로 안내: `{{변수명}}`은 서식 변경 없이 한 번에 입력. 근본적으로 막으려면 HTML 태그를 무시하고 텍스트 노드만 이어붙여 변수를 찾는 방식(jsoup 등)으로 `PdfRenderService`를 보강해야 함 (아직 미구현) |
 | 상태 전이 API를 우회해 잘못된 상태값이 직접 저장됨 | 상태값을 단순 문자열/컬럼으로만 관리 | 상태 변경은 반드시 Service의 전이 검증 메서드를 통해서만 가능하도록 setter 미노출, JPA `@Enumerated` + 도메인 메서드로 캡슐화 |
 
 ---

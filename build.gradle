@@ -22,6 +22,7 @@ ext {
     awsSdkVersion = '2.28.11'
     jjwtVersion = '0.12.6'
     springdocVersion = '2.6.0'
+    docx4jVersion = '11.4.11'
 }
 
 dependencies {
@@ -53,6 +54,12 @@ dependencies {
     runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
 
     implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${springdocVersion}"
+
+    // Word(.docx) -> HTML conversion for template authoring. docx4j-JAXB-ReferenceImpl is
+    // required alongside docx4j-core on JDK 9+, which dropped the bundled JAXB runtime
+    // docx4j otherwise relied on.
+    implementation "org.docx4j:docx4j-core:${docx4jVersion}"
+    implementation "org.docx4j:docx4j-JAXB-ReferenceImpl:${docx4jVersion}"
 
     runtimeOnly 'com.mysql:mysql-connector-j'
 

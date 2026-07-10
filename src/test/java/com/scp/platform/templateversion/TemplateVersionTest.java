@@ -8,13 +8,14 @@ import com.scp.platform.common.exception.ImmutableVersionException;
 import com.scp.platform.common.exception.InvalidRequestException;
 import com.scp.platform.common.exception.SelfApprovalNotAllowedException;
 import com.scp.platform.template.Template;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 
 /**
  * Covers the domain rules that exist specifically to keep a legal/contract document
  * trustworthy: nobody can rubber-stamp their own submission, a rejection can't be silent,
- * and published content can never be quietly edited after the fact.
+ * published content can never be quietly edited after the fact, and two versions of the
+ * same template can't both claim to be "in force" over the same dates.
  */
 class TemplateVersionTest {
 
@@ -22,7 +23,11 @@ class TemplateVersionTest {
     private static final Long APPROVER_ID = 2L;
 
     private TemplateVersion newDraft() {
-        return new TemplateVersion(new Template("계약서"), 1, "<p>{{name}}</p>", AUTHOR_ID);
+        return new TemplateVersion(new Template("계약서", "재료비"), 1, "<p>{{name}}</p>", AUTHOR_ID);
+    }
+
+    private TemplateVersion newDraft(LocalDate validFrom, LocalDate validTo) {
+        return new TemplateVersion(new Template("계약서", "재료비"), 1, "<p>{{name}}</p>", AUTHOR_ID, validFrom, validTo);
     }
 
     @Test
@@ -117,43 +122,55 @@ class TemplateVersionTest {
     }
 
     @Test
-    void scheduledPublishAtGivenAtReviewTimeCarriesThroughApproval() {
-        TemplateVersion version = newDraft();
-        LocalDateTime scheduledPublishAt = LocalDateTime.now().plusDays(3);
-        version.requestReview(AUTHOR_ID, scheduledPublishAt);
+    void validityPeriodGivenAtCreationTimeCarriesThroughReviewAndApproval() {
+        LocalDate from = LocalDate.now().plusDays(3);
+        LocalDate to = LocalDate.now().plusDays(30);
+        TemplateVersion version = newDraft(from, to);
 
-        assertThat(version.getScheduledPublishAt()).isEqualTo(scheduledPublishAt);
+        assertThat(version.getValidFrom()).isEqualTo(from);
+        assertThat(version.getValidTo()).isEqualTo(to);
 
-        // approve() takes no date argument — the value set at REVIEW time must survive
-        // untouched, since re-specifying it at APPROVE would defeat the point of reviewing
-        // content and publish date as one package.
+        // Neither requestReview() nor approve() takes date arguments — the values set at
+        // construction (POST/PUT) time must survive untouched, since re-specifying them
+        // at REVIEW/APPROVE would defeat the point of the author (not the approver)
+        // deciding content and usage period as one package.
+        version.requestReview(AUTHOR_ID);
         version.approve(APPROVER_ID);
-        assertThat(version.getScheduledPublishAt()).isEqualTo(scheduledPublishAt);
+        assertThat(version.getValidFrom()).isEqualTo(from);
+        assertThat(version.getValidTo()).isEqualTo(to);
         assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.APPROVED);
     }
 
     @Test
-    void requestingReviewWithAPastScheduledPublishDateIsRejected() {
-        TemplateVersion version = newDraft();
-        LocalDateTime past = LocalDateTime.now().minusMinutes(1);
+    void constructingWithAPastStartDateIsRejected() {
+        LocalDate past = LocalDate.now().minusDays(1);
 
-        assertThatThrownBy(() -> version.requestReview(AUTHOR_ID, past))
+        assertThatThrownBy(() -> newDraft(past, null))
                 .isInstanceOf(InvalidRequestException.class);
-        assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.DRAFT);
     }
 
     @Test
-    void requestingReviewWithoutAScheduledDateLeavesItNull() {
+    void constructingWithStartAfterEndIsRejected() {
+        LocalDate from = LocalDate.now().plusDays(10);
+        LocalDate to = LocalDate.now().plusDays(5);
+
+        assertThatThrownBy(() -> newDraft(from, to))
+                .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    void requestingReviewWithoutDatesLeavesThemNull() {
         TemplateVersion version = newDraft();
         version.requestReview(AUTHOR_ID);
 
-        assertThat(version.getScheduledPublishAt()).isNull();
+        assertThat(version.getValidFrom()).isNull();
+        assertThat(version.getValidTo()).isNull();
     }
 
     @Test
     void manualPublishStillWorksWhenNoScheduleWasSet() {
         TemplateVersion version = approvedVersion();
-        assertThat(version.getScheduledPublishAt()).isNull();
+        assertThat(version.getValidFrom()).isNull();
 
         version.publish();
 
@@ -164,13 +181,126 @@ class TemplateVersionTest {
     void manualPublishStillWorksEvenWithAFutureScheduleSet() {
         // An approver must always be able to release early — the schedule is a floor
         // ("no earlier than"), not a lock.
-        TemplateVersion version = newDraft();
-        version.requestReview(AUTHOR_ID, LocalDateTime.now().plusDays(3));
+        TemplateVersion version = newDraft(LocalDate.now().plusDays(3), null);
+        version.requestReview(AUTHOR_ID);
         version.approve(APPROVER_ID);
 
         version.publish();
 
         assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.PUBLISHED);
+    }
+
+    @Test
+    void validityPeriodCanBeCorrectedAfterApproval() {
+        TemplateVersion version = newDraft(LocalDate.now().plusDays(3), null);
+        version.requestReview(AUTHOR_ID);
+        version.approve(APPROVER_ID);
+
+        LocalDate corrected = LocalDate.now().plusDays(10);
+        version.updateValidityPeriod(corrected, null);
+
+        assertThat(version.getValidFrom()).isEqualTo(corrected);
+        assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.APPROVED);
+    }
+
+    @Test
+    void validityPeriodCanBeCorrectedAfterPublish() {
+        TemplateVersion version = approvedVersion();
+        version.publish();
+
+        // Unlike requestReview, a past date is allowed here — retroactively fixing an
+        // already-published version's dates is a legitimate use case.
+        LocalDate past = LocalDate.now().minusDays(1);
+        version.updateValidityPeriod(past, null);
+
+        assertThat(version.getValidFrom()).isEqualTo(past);
+        assertThat(version.getStatus()).isEqualTo(TemplateVersionStatus.PUBLISHED);
+    }
+
+    @Test
+    void validityPeriodCannotBeEditedOnAnArchivedVersion() {
+        TemplateVersion version = approvedVersion();
+        version.publish();
+        version.archive();
+
+        assertThatThrownBy(() -> version.updateValidityPeriod(LocalDate.now(), null))
+                .isInstanceOf(ImmutableVersionException.class);
+    }
+
+    @Test
+    void validityPeriodCannotBeEditedOnARejectedVersion() {
+        TemplateVersion version = newDraft();
+        version.requestReview(AUTHOR_ID);
+        version.reject(APPROVER_ID, "반려 사유");
+
+        assertThatThrownBy(() -> version.updateValidityPeriod(LocalDate.now(), null))
+                .isInstanceOf(ImmutableVersionException.class);
+    }
+
+    @Test
+    void updatingValidityPeriodStillEnforcesStartBeforeEnd() {
+        TemplateVersion version = approvedVersion();
+        LocalDate from = LocalDate.now().plusDays(10);
+        LocalDate to = LocalDate.now().plusDays(5);
+
+        assertThatThrownBy(() -> version.updateValidityPeriod(from, to))
+                .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    void overlappingRangesAreDetected() {
+        assertThat(TemplateVersion.rangesOverlap(
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 6, 30),
+                LocalDate.of(2026, 6, 1), LocalDate.of(2026, 12, 31)))
+                .isTrue();
+    }
+
+    @Test
+    void sameDayBoundaryCountsAsOverlapping() {
+        // Both ends inclusive: v1 ending 6/30 and v2 starting 6/30 both claim that day.
+        assertThat(TemplateVersion.rangesOverlap(
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 6, 30),
+                LocalDate.of(2026, 6, 30), LocalDate.of(2026, 12, 31)))
+                .isTrue();
+    }
+
+    @Test
+    void adjacentNonOverlappingRangesAreNotFlagged() {
+        // v1 ends 6/30, v2 starts 7/1 — no shared day, back-to-back but not overlapping.
+        assertThat(TemplateVersion.rangesOverlap(
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 6, 30),
+                LocalDate.of(2026, 7, 1), LocalDate.of(2026, 12, 31)))
+                .isFalse();
+    }
+
+    @Test
+    void openEndedRangeOverlapsAnythingAfterItsStart() {
+        // validTo == null means "no defined end" — must still conflict with a later range.
+        assertThat(TemplateVersion.rangesOverlap(
+                LocalDate.of(2026, 1, 1), null,
+                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 6, 1)))
+                .isTrue();
+    }
+
+    @Test
+    void openStartedRangeOverlapsAnythingBeforeItsEnd() {
+        assertThat(TemplateVersion.rangesOverlap(
+                null, LocalDate.of(2026, 6, 30),
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 1)))
+                .isTrue();
+    }
+
+    @Test
+    void fullyOpenRangesAlwaysOverlap() {
+        assertThat(TemplateVersion.rangesOverlap(null, null, null, null)).isTrue();
+    }
+
+    @Test
+    void clearlySeparateRangesDoNotOverlap() {
+        assertThat(TemplateVersion.rangesOverlap(
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 1),
+                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 3, 1)))
+                .isFalse();
     }
 
     @Test

@@ -27,6 +27,12 @@ spring:
     suffix: .html
     cache: false
 
+  # Default 1MB/10MB is too small for a .docx upload (TemplateController's file part).
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
 server:
   port: ${SERVER_PORT:8080}
 

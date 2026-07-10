@@ -2,6 +2,7 @@ package com.scp.platform.template;
 
 import com.scp.platform.templateversion.TemplateVersion;
 import com.scp.platform.templateversion.TemplateVersionService;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -15,9 +16,11 @@ public class TemplateService {
     private final TemplateVersionService templateVersionService;
 
     @Transactional
-    public TemplateVersion createTemplate(String title, String html, Long createdBy) {
-        Template template = templateRepository.save(new Template(title));
-        return templateVersionService.createInitialVersion(template.getId(), html, createdBy);
+    public TemplateVersion createTemplate(
+            String title, String category, String html, Long createdBy,
+            LocalDate validFrom, LocalDate validTo) {
+        Template template = templateRepository.save(new Template(title, category));
+        return templateVersionService.createInitialVersion(template.getId(), html, createdBy, validFrom, validTo);
     }
 
     public List<TemplateSummary> listTemplates() {
@@ -37,8 +40,9 @@ public class TemplateService {
      * "REVIEW 중 편집") rather than mutating an in-flight REVIEW/PUBLISHED version.
      */
     @Transactional
-    public TemplateVersion editTemplate(Long templateId, String html, Long editedBy) {
+    public TemplateVersion editTemplate(
+            Long templateId, String html, Long editedBy, LocalDate validFrom, LocalDate validTo) {
         TemplateVersion latest = templateVersionService.listVersions(templateId).get(0);
-        return templateVersionService.branchNewDraft(latest.getId(), html, editedBy);
+        return templateVersionService.branchNewDraft(latest.getId(), html, editedBy, validFrom, validTo);
     }
 }

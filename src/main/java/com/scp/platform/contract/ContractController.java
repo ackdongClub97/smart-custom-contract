@@ -29,6 +29,17 @@ public class ContractController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ContractResponse.of(contract));
     }
 
+    /**
+     * Call this before createContract to double-check the rendered content is correct —
+     * same validation (PUBLISHED template, all required variables present), but nothing
+     * is persisted (see ContractService#previewContract).
+     */
+    @PostMapping("/preview")
+    public ContractPreviewResponse preview(@Valid @RequestBody ContractCreateRequest request) {
+        String renderedHtml = contractService.previewContract(request.templateVersionId(), request.data());
+        return new ContractPreviewResponse(renderedHtml);
+    }
+
     @GetMapping("/{id}")
     public ContractResponse getContract(@PathVariable Long id) {
         return ContractResponse.of(contractService.getContract(id));

@@ -22,10 +22,10 @@ public class VariableController {
     private final VariableService variableService;
 
     @PostMapping
-    public ResponseEntity<Variable> register(
+    public ResponseEntity<VariableResponse> register(
             @PathVariable Long templateId, @Valid @RequestBody VariableRegisterRequest request) {
         Variable variable = variableService.register(
                 templateId, request.name(), request.type(), request.defaultValue());
-        return ResponseEntity.status(HttpStatus.CREATED).body(variable);
+        return ResponseEntity.status(HttpStatus.CREATED).body(VariableResponse.of(variable));
     }
 }

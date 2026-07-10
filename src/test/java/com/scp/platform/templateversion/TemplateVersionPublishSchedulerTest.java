@@ -4,7 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,7 +30,7 @@ class TemplateVersionPublishSchedulerTest {
     void publishesEveryDueVersion() {
         TemplateVersion first = mockVersion(1L);
         TemplateVersion second = mockVersion(2L);
-        when(templateVersionRepository.findDueForScheduledPublish(any(LocalDateTime.class)))
+        when(templateVersionRepository.findDueForScheduledPublish(any(LocalDate.class)))
                 .thenReturn(List.of(first, second));
 
         new TemplateVersionPublishScheduler(templateVersionRepository, templateVersionService)
@@ -44,7 +44,7 @@ class TemplateVersionPublishSchedulerTest {
     void oneVersionFailingToPublishDoesNotStopTheRest() {
         TemplateVersion first = mockVersion(1L);
         TemplateVersion second = mockVersion(2L);
-        when(templateVersionRepository.findDueForScheduledPublish(any(LocalDateTime.class)))
+        when(templateVersionRepository.findDueForScheduledPublish(any(LocalDate.class)))
                 .thenReturn(List.of(first, second));
         when(templateVersionService.publish(1L))
                 .thenThrow(new RuntimeException("optimistic lock conflict"));
@@ -58,7 +58,7 @@ class TemplateVersionPublishSchedulerTest {
 
     @Test
     void noDueVersionsMeansNoPublishCalls() {
-        when(templateVersionRepository.findDueForScheduledPublish(any(LocalDateTime.class)))
+        when(templateVersionRepository.findDueForScheduledPublish(any(LocalDate.class)))
                 .thenReturn(List.of());
 
         new TemplateVersionPublishScheduler(templateVersionRepository, templateVersionService)

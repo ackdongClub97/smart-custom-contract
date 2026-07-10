@@ -5,8 +5,8 @@
 ## Stack
 
 Java 21 / Spring Boot 3.3.4, Spring Data JPA + MySQL, Spring Security + JWT, Redis(캐시),
-Thymeleaf + OpenHTMLToPDF(계약서 PDF 렌더링), AWS SDK v2(S3), springdoc-openapi(Swagger UI),
-Spring Boot Actuator.
+Thymeleaf + OpenHTMLToPDF(계약서 PDF 렌더링), docx4j(Word(.docx) → HTML 변환),
+AWS SDK v2(S3), springdoc-openapi(Swagger UI), Spring Boot Actuator.
 
 ## Local run
 
@@ -36,6 +36,23 @@ DB_PORT=3307 ./gradlew bootRun
 2. `POST /api/auth/login`으로 로그인 → 응답의 `accessToken` 복사
 3. 우측 상단 **Authorize** 버튼 클릭 → 토큰 붙여넣기 (Bearer 접두어 불필요)
 4. 이후 모든 "Try it out" 요청에 자동으로 Bearer 토큰이 실려 나갑니다.
+
+## 템플릿 생성/수정
+
+`POST /api/templates`, `PUT /api/templates/{id}`는 `multipart/form-data`로 받습니다:
+
+- `title`, `category` (생성 시 필수)
+- `html`(직접 입력) 또는 `file`(.docx 업로드) 중 **정확히 하나만** — 둘 다 있거나 둘 다 없으면 400
+- `validFrom`, `validTo` (선택, `yyyyMMdd` 형식, 예: `20260801`) — 이 버전이 사용되는 기간.
+  같은 Template의 APPROVED/PUBLISHED 버전과 기간이 겹치면 400. `validFrom`이 도래하면
+  스케줄러가 자동으로 PUBLISH 전이시킵니다(수동 PUBLISH도 그대로 가능).
+
+## 계약서 생성
+
+`POST /api/contracts`는 템플릿에 등록된 `Variable` 중 `defaultValue`가 없는 필수 변수가
+누락되면 400을 반환합니다(`defaultValue`가 있는 변수는 미입력 시 자동으로 채워짐).
+저장 전 값 확인이 필요하면 `POST /api/contracts/preview`로 실제 저장 없이 렌더링 결과만
+미리 확인할 수 있습니다.
 
 ## 헬스체크
 

@@ -11,6 +11,7 @@ import com.scp.platform.templateversion.TemplateVersionStatus;
 public record TemplateSummary(
         Long id,
         String title,
+        String category,
         Integer latestVersionNo,
         TemplateVersionStatus latestVersionStatus
 ) {
@@ -18,6 +19,7 @@ public record TemplateSummary(
         return new TemplateSummary(
                 template.getId(),
                 template.getTitle(),
+                template.getCategory(),
                 latestVersion.getVersionNo(),
                 latestVersion.getStatus()
         );
