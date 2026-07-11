@@ -40,7 +40,7 @@ scp:
   aws:
     region: ${AWS_REGION:ap-northeast-2}
     s3:
-      bucket: ${S3_BUCKET:scp-contracts}
+      bucket: ${S3_BUCKET:smart-contract-s3-bucket}
       presigned-url-ttl-minutes: ${S3_PRESIGNED_TTL:10}
   cache:
     published-template-ttl-minutes: 30

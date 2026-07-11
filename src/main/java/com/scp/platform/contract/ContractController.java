@@ -27,7 +27,7 @@ public class ContractController {
     public ResponseEntity<ContractResponse> createContract(
             @AuthenticationPrincipal Long userId, @Valid @RequestBody ContractCreateRequest request) {
         Contract contract = contractService.createContract(
-                request.templateVersionId(), userId, request.counterpartyId(), request.data());
+                request.templateVersionId(), userId, request.counterpartyEmail(), request.data());
         return ResponseEntity.status(HttpStatus.CREATED).body(ContractResponse.of(contract));
     }
 

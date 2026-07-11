@@ -57,15 +57,16 @@ body에 `refreshToken`을 같이 보내면 그것도 함께 폐기됩니다.
 
 ## 계약서 생성 및 승인/거부
 
-`POST /api/contracts`는 `templateVersionId`, `counterpartyId`(계약 상대방 userId), `data`
-(변수 값)를 받습니다. 템플릿에 등록된 `Variable` 중 `defaultValue`가 없는 필수 변수가
-누락되면 400을 반환합니다(`defaultValue`가 있는 변수는 미입력 시 자동으로 채워짐). 작성자와
-`counterpartyId`가 같으면(자기 자신을 상대방으로 지정) 400입니다. 저장 전 값 확인이
-필요하면 `POST /api/contracts/preview`로 실제 저장 없이 렌더링 결과만 미리 확인할 수
+`POST /api/contracts`는 `templateVersionId`, `counterpartyEmail`(계약 상대방의 가입 이메일),
+`data`(변수 값)를 받습니다 — 상대방을 userId가 아니라 **이메일**로 지정하면 서버가 내부적으로
+해당 User를 찾아 id로 변환합니다(가입되지 않은 이메일이면 400). 템플릿에 등록된 `Variable`
+중 `defaultValue`가 없는 필수 변수가 누락되면 400을 반환합니다(`defaultValue`가 있는 변수는
+미입력 시 자동으로 채워짐). 작성자 본인의 이메일을 상대방으로 넣으면 400입니다. 저장 전 값
+확인이 필요하면 `POST /api/contracts/preview`로 실제 저장 없이 렌더링 결과만 미리 확인할 수
 있습니다.
 
 계약 생성이 성공하면(PDF 렌더링 + S3 업로드까지 완료) 즉시 완료되는 게 아니라 `PENDING`
-상태로 상대방의 결정을 기다립니다. `counterpartyId`로 지정된 사람만
+상태로 상대방의 결정을 기다립니다. 그 계약의 `counterpartyId`(위에서 이메일로 지정한 사람)로
 `PATCH /api/contracts/{id}/status`로 승인(`{"action":"APPROVE"}`)/거부(`{"action":"REJECT","reason":"..."}`,
 사유 필수)할 수 있고, 이미 결정이 난 계약은 다시 승인/거부할 수 없습니다. 자세한 상태
 의미는 아래 "상태(Status)" 표 참고.
@@ -109,7 +110,7 @@ body에 `refreshToken`을 같이 보내면 그것도 함께 폐기됩니다.
 | `PATCH .../versions/{id}/status` action=`REVIEW` | `EDITOR`, `ADMIN` (URL: `EDITOR`/`APPROVER`/`ADMIN`) | 컨트롤러에서 액션별 재검사 |
 | `PATCH .../versions/{id}/status` action=`APPROVE`/`REJECT`/`PUBLISH`/`ARCHIVE` | `APPROVER`, `ADMIN` | 승인자는 작성자·검토요청자 본인이 될 수 없음(자기 승인 금지) |
 | `PATCH .../versions/{id}/validity-period` | `EDITOR`, `APPROVER`, `ADMIN` | — |
-| `POST /api/contracts`, `POST /api/contracts/preview` | `USER`, `ADMIN` | 작성자와 `counterpartyId`가 같으면 400 |
+| `POST /api/contracts`, `POST /api/contracts/preview` | `USER`, `ADMIN` | `counterpartyEmail`이 존재하지 않거나 작성자 본인이면 400 |
 | `PATCH /api/contracts/{id}/status` (승인/거부) | `USER`, `ADMIN` (URL) | **그 계약의 `counterpartyId` 본인만** 가능 — role이 맞아도 상대방이 아니면 403 |
 | `GET /api/contracts/{id}`, `GET /api/contracts/{id}/download` | `USER`, `ADMIN` | 다운로드는 `pdfUrl`이 있어야(=PDF 생성까지는 성공) 가능 |
 | `GET /actuator/health` | 없음(공개) | — |

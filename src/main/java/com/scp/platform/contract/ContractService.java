@@ -1,5 +1,8 @@
 package com.scp.platform.contract;
 
+import com.scp.platform.auth.User;
+import com.scp.platform.auth.UserRepository;
+import com.scp.platform.common.exception.InvalidRequestException;
 import com.scp.platform.pdf.PdfRenderService;
 import com.scp.platform.storage.S3StorageService;
 import java.util.Map;
@@ -21,14 +24,23 @@ public class ContractService {
     private final ContractLifecycleService contractLifecycleService;
     private final PdfRenderService pdfRenderService;
     private final S3StorageService s3StorageService;
+    private final UserRepository userRepository;
 
     /**
      * Only gets the contract to PENDING (PDF generated, sitting in S3) — the counterparty
      * still has to approve/reject it (see #approve, #reject) before it's COMPLETED or
      * FAILED. See ContractStatus for why GENERATING/GENERATION_FAILED and
      * PENDING/COMPLETED/FAILED are deliberately separate concerns.
+     *
+     * The caller supplies the counterparty by email (see ContractCreateRequest) since
+     * that's what they'd actually know about the other party, not a raw User id — resolved
+     * to the id Contract itself stores (same convention as memberId; see PLANNING.md 8
+     * "ERD 설계 포인트").
      */
-    public Contract createContract(Long templateVersionId, Long memberId, Long counterpartyId, Map<String, Object> data) {
+    public Contract createContract(Long templateVersionId, Long memberId, String counterpartyEmail, Map<String, Object> data) {
+        Long counterpartyId = userRepository.findByEmail(counterpartyEmail)
+                .map(User::getId)
+                .orElseThrow(() -> new InvalidRequestException("존재하지 않는 이메일입니다: " + counterpartyEmail));
         ContractLifecycleService.PendingContract pending =
                 contractLifecycleService.createInitial(templateVersionId, memberId, counterpartyId, data);
         Long contractId = pending.contract().getId();
