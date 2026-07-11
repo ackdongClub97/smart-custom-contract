@@ -23,14 +23,27 @@ class JwtTokenProviderTest {
         User user = new User("editor@test.com", "hashed", UserRole.EDITOR);
         setId(user, 42L);
 
-        AuthTokenResponse token = provider.generateToken(user);
-        Claims claims = provider.parseClaims(token.accessToken());
+        String token = provider.generateAccessToken(user);
+        Claims claims = provider.parseClaims(token);
 
         assertThat(claims.getSubject()).isEqualTo("42");
         assertThat(claims.get("email", String.class)).isEqualTo("editor@test.com");
         assertThat(claims.get("role", String.class)).isEqualTo("EDITOR");
-        assertThat(token.tokenType()).isEqualTo("Bearer");
-        assertThat(token.expiresInSeconds()).isEqualTo(60 * 60);
+        assertThat(provider.getAccessTokenTtlSeconds()).isEqualTo(60 * 60);
+    }
+
+    /** TokenService blacklists by jti — a missing/duplicate id would silently defeat that. */
+    @Test
+    void eachGeneratedTokenGetsAUniqueId() {
+        JwtTokenProvider provider = new JwtTokenProvider(SECRET, 60);
+        User user = new User("editor@test.com", "hashed", UserRole.EDITOR);
+        setId(user, 1L);
+
+        Claims first = provider.parseClaims(provider.generateAccessToken(user));
+        Claims second = provider.parseClaims(provider.generateAccessToken(user));
+
+        assertThat(first.getId()).isNotBlank();
+        assertThat(first.getId()).isNotEqualTo(second.getId());
     }
 
     @Test
@@ -40,9 +53,9 @@ class JwtTokenProviderTest {
         User user = new User("editor@test.com", "hashed", UserRole.EDITOR);
         setId(user, 1L);
 
-        AuthTokenResponse token = issuer.generateToken(user);
+        String token = issuer.generateAccessToken(user);
 
-        assertThatThrownBy(() -> verifier.parseClaims(token.accessToken()))
+        assertThatThrownBy(() -> verifier.parseClaims(token))
                 .isInstanceOf(JwtException.class);
     }
 
@@ -51,7 +64,7 @@ class JwtTokenProviderTest {
         JwtTokenProvider provider = new JwtTokenProvider(SECRET, 60);
         User user = new User("editor@test.com", "hashed", UserRole.EDITOR);
         setId(user, 1L);
-        String token = provider.generateToken(user).accessToken();
+        String token = provider.generateAccessToken(user);
 
         String tampered = token.substring(0, token.length() - 1) + (token.endsWith("a") ? "b" : "a");
 
@@ -64,7 +77,7 @@ class JwtTokenProviderTest {
         JwtTokenProvider provider = new JwtTokenProvider(SECRET, 0);
         User user = new User("editor@test.com", "hashed", UserRole.EDITOR);
         setId(user, 1L);
-        String token = provider.generateToken(user).accessToken();
+        String token = provider.generateAccessToken(user);
 
         assertThatThrownBy(() -> provider.parseClaims(token))
                 .isInstanceOf(ExpiredJwtException.class);

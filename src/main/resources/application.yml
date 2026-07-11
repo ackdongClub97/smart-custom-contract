@@ -49,6 +49,7 @@ scp:
     # the JWT_SECRET env var (32+ bytes) before this ever runs outside local dev.
     secret: ${JWT_SECRET:dev-only-change-me-before-any-non-local-deployment-32bytes+}
     access-token-ttl-minutes: ${JWT_ACCESS_TOKEN_TTL_MINUTES:60}
+    refresh-token-ttl-days: ${JWT_REFRESH_TOKEN_TTL_DAYS:14}
   scheduled-publish:
     check-interval-ms: ${SCHEDULED_PUBLISH_CHECK_INTERVAL_MS:60000}
 

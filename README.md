@@ -4,9 +4,10 @@
 
 ## Stack
 
-Java 21 / Spring Boot 3.3.4, Spring Data JPA + MySQL, Spring Security + JWT, Redis(캐시),
-Thymeleaf + OpenHTMLToPDF(계약서 PDF 렌더링), docx4j(Word(.docx) → HTML 변환),
-AWS SDK v2(S3), springdoc-openapi(Swagger UI), Spring Boot Actuator.
+Java 21 / Spring Boot 3.3.4, Spring Data JPA + MySQL, Spring Security + JWT, Redis(PUBLISHED
+템플릿 캐시 + 리프레시 토큰/로그아웃 블랙리스트 저장소), Thymeleaf + OpenHTMLToPDF(계약서
+PDF 렌더링), docx4j(Word(.docx) → HTML 변환), AWS SDK v2(S3), springdoc-openapi(Swagger UI),
+Spring Boot Actuator.
 
 ## Local run
 
@@ -33,9 +34,16 @@ DB_PORT=3307 ./gradlew bootRun
 앱 실행 후 http://localhost:8080/swagger-ui/index.html 에서 확인 가능합니다.
 
 1. `POST /api/auth/register`로 계정 생성 (email, password, role: EDITOR/APPROVER/USER/ADMIN)
-2. `POST /api/auth/login`으로 로그인 → 응답의 `accessToken` 복사
-3. 우측 상단 **Authorize** 버튼 클릭 → 토큰 붙여넣기 (Bearer 접두어 불필요)
+2. `POST /api/auth/login`으로 로그인 → 응답의 `accessToken`, `refreshToken` 복사
+3. 우측 상단 **Authorize** 버튼 클릭 → `accessToken` 붙여넣기 (Bearer 접두어 불필요)
 4. 이후 모든 "Try it out" 요청에 자동으로 Bearer 토큰이 실려 나갑니다.
+
+액세스 토큰은 기본 60분 후 만료됩니다(`JWT_ACCESS_TOKEN_TTL_MINUTES`). 재로그인 없이 갱신하려면
+`POST /api/auth/refresh`에 `refreshToken`을 보내면 새 액세스/리프레시 토큰 쌍을 발급받습니다 —
+리프레시 토큰은 1회용이라 응답으로 받은 새 토큰으로 교체해야 합니다(기본 14일,
+`JWT_REFRESH_TOKEN_TTL_DAYS`). 로그아웃은 `POST /api/auth/logout`을 현재 액세스 토큰으로 호출하면
+됩니다 — 그 토큰은 즉시 Redis 블랙리스트에 등록되어 남은 유효기간과 무관하게 바로 무효화되고,
+body에 `refreshToken`을 같이 보내면 그것도 함께 폐기됩니다.
 
 ## 템플릿 생성/수정
 
@@ -74,8 +82,9 @@ DB_PORT=3307 ./gradlew bootRun
 ```
 
 상태 전이(State Machine), 자기 승인 금지·반려 사유 필수 같은 도메인 규칙, 계약 상대방
-승인/거부(본인 확인, 거부 사유 필수, 중복 결정 방지), JWT 발급/검증, 회원가입·로그인,
-PDF 변수 치환 로직 등 핵심/위험도 높은 기능 위주로만 작성되어 있습니다(전수 커버리지 아님).
+승인/거부(본인 확인, 거부 사유 필수, 중복 결정 방지), JWT 발급/검증, 리프레시 토큰 1회성
+회전(rotation)과 로그아웃 블랙리스트 처리, 회원가입·로그인, PDF 변수 치환 로직 등
+핵심/위험도 높은 기능 위주로만 작성되어 있습니다(전수 커버리지 아님).
 
 ## 권한 (Roles & Permissions)
 
@@ -140,13 +149,25 @@ PDF 변수 치환 로직 등 핵심/위험도 높은 기능 위주로만 작성�
 ./gradlew build
 ```
 
+## 운영 배포 시 계획
+
+지금은 로컬 개발 편의를 위해 `ddl-auto: update`를 우회로 쓰고 있지만(위 "Local run" 참고),
+실제 운영 환경으로 넘어갈 때는 Flyway/Liquibase 같은 정식 마이그레이션 도구로 전환할
+계획입니다. 이번 개발 과정에서 스키마 드리프트로 인한 버그를 두 번 겪었는데(예: `@Lob`이
+MySQL `TINYTEXT`로 매핑되어 용량이 부족했던 문제, enum 값을 추가했는데 기존 테이블의 MySQL
+네이티브 `ENUM` 컬럼이 갱신되지 않아 insert가 실패한 문제) — 둘 다 마이그레이션 도구였다면
+리뷰 가능한 SQL로 변경 이력이 남고 어느 환경에서든 예측 가능하게 적용됐을 문제입니다. 다만
+지금까지 자동 생성된 스키마 위에서 개발해왔기 때문에, 전환 시점에는 기존 테이블 전체를
+베이스라인 마이그레이션으로 역산하는 작업이 먼저 필요합니다.
+
+이 프로젝트는 독립된 서비스가 아니라 다른 시스템에 연결되는 API로 쓰일 목적이므로, 지금 있는
+`POST /api/auth/register`(이메일/비밀번호로 직접 가입하면서 role까지 스스로 선택하는 방식)는
+로컬 개발·테스트 편의용입니다. 실제 운영에서는 자체 회원가입을 열어두지 않고, 사용자 정보와
+권한(role)을 외부 시스템(사내 SSO/IdP 등)에서 가져와 신뢰하는 방식으로 전환할 계획입니다 —
+그래야 APPROVER/ADMIN 같은 민감한 역할을 아무나 자가 등록으로 얻을 수 없습니다.
+
 ## 알려진 갭 (Known Gaps)
 
 아래는 아직 구현되지 않은, 알려진 갭입니다:
 
-- DB 마이그레이션(Flyway/Liquibase) — 위 "Local run"의 `ddl-auto=update` 우회는 로컬 개발용
-  임시 조치이며, 실제 운영 전에는 정식 마이그레이션 도구로 대체해야 합니다.
-- Refresh Token / 토큰 폐기(로그아웃, 블랙리스트) — 액세스 토큰은 만료 전까지만 유효합니다.
-- 회원가입 시 role을 사용자가 직접 선택 — APPROVER/ADMIN 같은 민감한 역할의 자가 등록 방지를
-  위한 초대/승격 절차가 없습니다.
 - S3 버킷 라이프사이클 정책 등은 PLANNING.md에 남아있는 미해결 갭입니다.

@@ -6,6 +6,7 @@ import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -23,10 +24,16 @@ public class JwtTokenProvider {
         this.accessTokenTtlSeconds = accessTokenTtlMinutes * 60;
     }
 
-    public AuthTokenResponse generateToken(User user) {
+    /**
+     * Each token gets a random jti so TokenService can blacklist this specific token on
+     * logout without storing the (much longer) raw JWT string as the Redis key — see
+     * JwtAuthenticationFilter, which checks the blacklist by jti on every request.
+     */
+    public String generateAccessToken(User user) {
         Instant now = Instant.now();
         Instant expiry = now.plusSeconds(accessTokenTtlSeconds);
-        String token = Jwts.builder()
+        return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(user.getId().toString())
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
@@ -34,7 +41,10 @@ public class JwtTokenProvider {
                 .expiration(Date.from(expiry))
                 .signWith(key)
                 .compact();
-        return new AuthTokenResponse(token, "Bearer", accessTokenTtlSeconds);
+    }
+
+    public long getAccessTokenTtlSeconds() {
+        return accessTokenTtlSeconds;
     }
 
     public Claims parseClaims(String token) {
