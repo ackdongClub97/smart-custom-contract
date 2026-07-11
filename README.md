@@ -79,6 +79,13 @@ PDF 변수 치환 로직 등 핵심/위험도 높은 기능 위주로만 작성�
 
 ## 권한 (Roles & Permissions)
 
+| Role | 할 수 있는 일 |
+|---|---|
+| EDITOR | 템플릿 생성/수정, REVIEW 요청 |
+| APPROVER | 템플릿 승인/반려/배포/보관 처리 (단, 본인이 작성/요청한 건은 승인 불가) |
+| USER | 계약 생성, 본인이 상대방인 계약의 승인/거부 |
+| ADMIN | 위 전체 권한 superset |
+
 4가지 role이 있습니다: `EDITOR`(템플릿 작성), `APPROVER`(템플릿 승인), `USER`(계약 생성/승인),
 `ADMIN`(전체 superset). `PATCH .../status`처럼 하나의 URL에 여러 액션이 몰려있는 엔드포인트는
 `SecurityConfig`의 URL 규칙이 role을 넓게(코스하게) 허용한 뒤, 컨트롤러/엔티티 안에서
