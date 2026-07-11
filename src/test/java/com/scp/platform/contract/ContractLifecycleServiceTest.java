@@ -13,6 +13,7 @@ import com.scp.platform.variable.VariableRepository;
 import com.scp.platform.variable.VariableType;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -116,5 +117,60 @@ class ContractLifecycleServiceTest {
 
         assertThatThrownBy(() -> service.prepareInput(TEMPLATE_VERSION_ID, Map.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void createInitialStartsTheContractAsGenerating() {
+        TemplateVersion version = draftVersion();
+        publish(version);
+        when(templateVersionService.getVersion(TEMPLATE_VERSION_ID)).thenReturn(version);
+        when(variableRepository.findByTemplateVersionId(TEMPLATE_VERSION_ID)).thenReturn(List.of());
+        when(contractRepository.save(org.mockito.ArgumentMatchers.any(Contract.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ContractLifecycleService.PendingContract pending =
+                service.createInitial(TEMPLATE_VERSION_ID, 1L, 99L, Map.of("price", "1000"));
+
+        assertThat(pending.contract().getStatus()).isEqualTo(ContractStatus.GENERATING);
+        assertThat(pending.contract().getCounterpartyId()).isEqualTo(99L);
+        assertThat(pending.effectiveData()).containsEntry("price", "1000");
+    }
+
+    @Test
+    void createInitialRejectsSelfAsCounterparty() {
+        TemplateVersion version = draftVersion();
+        publish(version);
+        when(templateVersionService.getVersion(TEMPLATE_VERSION_ID)).thenReturn(version);
+        when(variableRepository.findByTemplateVersionId(TEMPLATE_VERSION_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.createInitial(TEMPLATE_VERSION_ID, 1L, 1L, Map.of("price", "1000")))
+                .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    void approveDelegatesToTheFoundContract() {
+        TemplateVersion version = draftVersion();
+        publish(version);
+        Contract contract = new Contract(version, 1L, 99L);
+        contract.markPending("s3/key.pdf");
+        when(contractRepository.findById(5L)).thenReturn(Optional.of(contract));
+
+        Contract result = service.approve(5L, 99L);
+
+        assertThat(result.getStatus()).isEqualTo(ContractStatus.COMPLETED);
+    }
+
+    @Test
+    void rejectDelegatesToTheFoundContract() {
+        TemplateVersion version = draftVersion();
+        publish(version);
+        Contract contract = new Contract(version, 1L, 99L);
+        contract.markPending("s3/key.pdf");
+        when(contractRepository.findById(5L)).thenReturn(Optional.of(contract));
+
+        Contract result = service.reject(5L, 99L, "조건 불일치");
+
+        assertThat(result.getStatus()).isEqualTo(ContractStatus.FAILED);
+        assertThat(result.getRejectionReason()).isEqualTo("조건 불일치");
     }
 }

@@ -3,6 +3,7 @@ package com.scp.platform.common.exception;
 import com.scp.platform.auth.EmailAlreadyExistsException;
 import com.scp.platform.auth.InvalidCredentialsException;
 import com.scp.platform.docx.WordConversionException;
+import com.scp.platform.pdf.PdfRenderException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +22,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(SelfApprovalNotAllowedException.class)
     public ResponseEntity<ErrorResponse> handleSelfApprovalNotAllowed(SelfApprovalNotAllowedException ex) {
+        return build(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    @ExceptionHandler(NotContractCounterpartyException.class)
+    public ResponseEntity<ErrorResponse> handleNotContractCounterparty(NotContractCounterpartyException ex) {
         return build(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
@@ -61,6 +67,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(WordConversionException.class)
     public ResponseEntity<ErrorResponse> handleWordConversion(WordConversionException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(PdfRenderException.class)
+    public ResponseEntity<ErrorResponse> handlePdfRender(PdfRenderException ex) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 

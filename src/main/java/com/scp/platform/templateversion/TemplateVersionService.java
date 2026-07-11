@@ -1,10 +1,15 @@
 package com.scp.platform.templateversion;
 
 import com.scp.platform.common.exception.InvalidRequestException;
+import com.scp.platform.pdf.PdfRenderService;
 import com.scp.platform.template.Template;
 import com.scp.platform.template.TemplateRepository;
+import com.scp.platform.variable.Variable;
+import com.scp.platform.variable.VariableRepository;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -19,6 +24,8 @@ public class TemplateVersionService {
 
     private final TemplateRepository templateRepository;
     private final TemplateVersionRepository templateVersionRepository;
+    private final VariableRepository variableRepository;
+    private final PdfRenderService pdfRenderService;
 
     /**
      * validFrom/validTo are entered here — at creation — rather than at REVIEW/APPROVE,
@@ -149,6 +156,21 @@ public class TemplateVersionService {
 
     public List<TemplateVersion> listAllPublished() {
         return templateVersionRepository.findAllPublished();
+    }
+
+    /**
+     * Lets an EDITOR/APPROVER see the rendered layout before a version is PUBLISHED (see
+     * ContractLifecycleService#prepareInput, which refuses anything but PUBLISHED — there's
+     * no real contract data yet at REVIEW time to satisfy that check). Every registered
+     * Variable is filled in with its own name rather than left as a raw {{...}} placeholder
+     * or requiring real values, since this is a structural/content check, not a simulation
+     * of an actual filled-in contract.
+     */
+    public String previewRendering(Long versionId) {
+        TemplateVersion version = getVersion(versionId);
+        Map<String, Object> placeholderData = variableRepository.findByTemplateVersionId(versionId).stream()
+                .collect(Collectors.toMap(Variable::getName, Variable::getName));
+        return pdfRenderService.renderHtml(version.getHtml(), placeholderData);
     }
 
     public TemplateVersion getVersion(Long versionId) {

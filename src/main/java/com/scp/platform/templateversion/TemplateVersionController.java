@@ -38,6 +38,17 @@ public class TemplateVersionController {
                 .toList();
     }
 
+    /**
+     * Lets an approver see the rendered layout before deciding on APPROVE/REJECT — works at
+     * any status (unlike POST /api/contracts/preview, which requires PUBLISHED) since this
+     * is exactly what's needed before that point. See TemplateVersionService#previewRendering.
+     */
+    @GetMapping("/{versionId}/preview")
+    public TemplateVersionPreviewResponse preview(
+            @PathVariable Long templateId, @PathVariable Long versionId) {
+        return new TemplateVersionPreviewResponse(templateVersionService.previewRendering(versionId));
+    }
+
     @PatchMapping("/{versionId}/status")
     public ResponseEntity<TemplateVersionResponse> transition(
             @AuthenticationPrincipal Long userId,

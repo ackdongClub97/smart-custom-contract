@@ -47,12 +47,20 @@ DB_PORT=3307 ./gradlew bootRun
   같은 Template의 APPROVED/PUBLISHED 버전과 기간이 겹치면 400. `validFrom`이 도래하면
   스케줄러가 자동으로 PUBLISH 전이시킵니다(수동 PUBLISH도 그대로 가능).
 
-## 계약서 생성
+## 계약서 생성 및 승인/거부
 
-`POST /api/contracts`는 템플릿에 등록된 `Variable` 중 `defaultValue`가 없는 필수 변수가
-누락되면 400을 반환합니다(`defaultValue`가 있는 변수는 미입력 시 자동으로 채워짐).
-저장 전 값 확인이 필요하면 `POST /api/contracts/preview`로 실제 저장 없이 렌더링 결과만
-미리 확인할 수 있습니다.
+`POST /api/contracts`는 `templateVersionId`, `counterpartyId`(계약 상대방 userId), `data`
+(변수 값)를 받습니다. 템플릿에 등록된 `Variable` 중 `defaultValue`가 없는 필수 변수가
+누락되면 400을 반환합니다(`defaultValue`가 있는 변수는 미입력 시 자동으로 채워짐). 작성자와
+`counterpartyId`가 같으면(자기 자신을 상대방으로 지정) 400입니다. 저장 전 값 확인이
+필요하면 `POST /api/contracts/preview`로 실제 저장 없이 렌더링 결과만 미리 확인할 수
+있습니다.
+
+계약 생성이 성공하면(PDF 렌더링 + S3 업로드까지 완료) 즉시 완료되는 게 아니라 `PENDING`
+상태로 상대방의 결정을 기다립니다. `counterpartyId`로 지정된 사람만
+`PATCH /api/contracts/{id}/status`로 승인(`{"action":"APPROVE"}`)/거부(`{"action":"REJECT","reason":"..."}`,
+사유 필수)할 수 있고, 이미 결정이 난 계약은 다시 승인/거부할 수 없습니다. 자세한 상태
+의미는 아래 "상태(Status)" 표 참고.
 
 ## 헬스체크
 
@@ -65,9 +73,59 @@ DB_PORT=3307 ./gradlew bootRun
 ./gradlew test
 ```
 
-상태 전이(State Machine), 자기 승인 금지·반려 사유 필수 같은 도메인 규칙, JWT 발급/검증,
-회원가입·로그인, PDF 변수 치환 로직 등 핵심/위험도 높은 기능 위주로만 작성되어 있습니다
-(전수 커버리지 아님).
+상태 전이(State Machine), 자기 승인 금지·반려 사유 필수 같은 도메인 규칙, 계약 상대방
+승인/거부(본인 확인, 거부 사유 필수, 중복 결정 방지), JWT 발급/검증, 회원가입·로그인,
+PDF 변수 치환 로직 등 핵심/위험도 높은 기능 위주로만 작성되어 있습니다(전수 커버리지 아님).
+
+## 권한 (Roles & Permissions)
+
+4가지 role이 있습니다: `EDITOR`(템플릿 작성), `APPROVER`(템플릿 승인), `USER`(계약 생성/승인),
+`ADMIN`(전체 superset). `PATCH .../status`처럼 하나의 URL에 여러 액션이 몰려있는 엔드포인트는
+`SecurityConfig`의 URL 규칙이 role을 넓게(코스하게) 허용한 뒤, 컨트롤러/엔티티 안에서
+액션별로 다시 좁혀서 검사합니다 — 예를 들어 EDITOR가 `PATCH .../status`에 `APPROVE`를
+보내면 URL은 통과하지만 컨트롤러의 역할 검사에서 403이 납니다.
+
+| 엔드포인트 | 필요 role (URL 레벨) | 추가 제약 |
+|---|---|---|
+| `POST /api/auth/register`, `POST /api/auth/login` | 없음(공개) | — |
+| `POST/PUT /api/templates` (템플릿 생성/수정) | `EDITOR`, `ADMIN` | — |
+| `GET /api/templates`, `GET /api/templates/{id}`, `GET .../versions`, `GET .../preview`, `GET /api/templates/published` | 인증만 되면 누구나 | — |
+| `PATCH .../versions/{id}/status` action=`REVIEW` | `EDITOR`, `ADMIN` (URL: `EDITOR`/`APPROVER`/`ADMIN`) | 컨트롤러에서 액션별 재검사 |
+| `PATCH .../versions/{id}/status` action=`APPROVE`/`REJECT`/`PUBLISH`/`ARCHIVE` | `APPROVER`, `ADMIN` | 승인자는 작성자·검토요청자 본인이 될 수 없음(자기 승인 금지) |
+| `PATCH .../versions/{id}/validity-period` | `EDITOR`, `APPROVER`, `ADMIN` | — |
+| `POST /api/contracts`, `POST /api/contracts/preview` | `USER`, `ADMIN` | 작성자와 `counterpartyId`가 같으면 400 |
+| `PATCH /api/contracts/{id}/status` (승인/거부) | `USER`, `ADMIN` (URL) | **그 계약의 `counterpartyId` 본인만** 가능 — role이 맞아도 상대방이 아니면 403 |
+| `GET /api/contracts/{id}`, `GET /api/contracts/{id}/download` | `USER`, `ADMIN` | 다운로드는 `pdfUrl`이 있어야(=PDF 생성까지는 성공) 가능 |
+| `GET /actuator/health` | 없음(공개) | — |
+| `/swagger-ui/**`, `/v3/api-docs/**` | 없음(공개) | — |
+
+## 상태 (Status)
+
+`TemplateVersion.status`와 `Contract.status`는 서로 다른 개념입니다 — 전자는 "이 템플릿
+내용이 검토·승인됐는가", 후자는 "PDF가 기술적으로 잘 만들어졌는가"와 "상대방이 승인했는가"
+두 가지가 하나의 컬럼에 섞여 있지 않도록 이름을 분리해뒀습니다(아래 Contract 표 참고).
+
+**TemplateVersion.status**
+
+| 상태 | 의미 | 다음 가능한 전이 |
+|---|---|---|
+| `DRAFT` | 작성 중, 자유롭게 수정 가능 | → `REVIEW` |
+| `REVIEW` | 승인 요청됨, 내용 잠김(수정하려면 새 DRAFT 버전 분기) | → `APPROVED`, `REJECTED` |
+| `APPROVED` | 승인됨, PUBLISH 대기 | → `PUBLISHED` |
+| `PUBLISHED` | 현재 서비스 중인 버전(Template당 동시에 하나만) | → `ARCHIVED` |
+| `ARCHIVED` | 더 이상 유효하지 않은 과거 버전 | 종단 상태 |
+| `REJECTED` | 반려됨(사유 필수) | 종단 상태 — 새 DRAFT로 재작성 |
+
+**Contract.status** — `GENERATING`/`GENERATION_FAILED`는 PDF 렌더링·S3 업로드라는 자동화된
+기술적 처리 과정, `PENDING`/`COMPLETED`/`FAILED`는 계약 상대방의 실제 승인/거부 결정입니다.
+
+| 상태 | 의미 |
+|---|---|
+| `GENERATING` | 방금 생성 요청됨, PDF 렌더링/S3 업로드 진행 중(매우 짧은 전이 상태) |
+| `GENERATION_FAILED` | PDF 렌더링 또는 S3 업로드 자체가 기술적으로 실패 — 상대방 결정과 무관 |
+| `PENDING` | PDF까지는 정상 생성됨, 상대방(`counterpartyId`)의 승인/거부 대기 중 |
+| `COMPLETED` | 상대방이 승인함 — 계약 성사 |
+| `FAILED` | 상대방이 거부함(`rejectionReason`에 사유 기록) |
 
 ## Build
 
@@ -75,7 +133,7 @@ DB_PORT=3307 ./gradlew bootRun
 ./gradlew build
 ```
 
-## Status
+## 알려진 갭 (Known Gaps)
 
 아래는 아직 구현되지 않은, 알려진 갭입니다:
 

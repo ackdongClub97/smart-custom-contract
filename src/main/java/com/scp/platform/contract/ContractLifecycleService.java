@@ -24,9 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
  * ContractService.createContract's PDF render + S3 upload is slow external I/O that must
  * not run inside one long-lived DB transaction holding a connection open. Splitting
  * persistence into three short transactions here means a render/upload failure only rolls
- * back its own step — it can no longer undo the createPending() row, and markFailed uses
- * REQUIRES_NEW so the FAILED record commits even though the caller is about to propagate
- * the exception (which would otherwise roll back whatever transaction is in scope there).
+ * back its own step — it can no longer undo the createInitial() row, and markGenerationFailed
+ * uses REQUIRES_NEW so the GENERATION_FAILED record commits even though the caller is about
+ * to propagate the exception (which would otherwise roll back whatever transaction is in
+ * scope there).
  */
 @Service
 @RequiredArgsConstructor
@@ -41,14 +42,15 @@ class ContractLifecycleService {
     record EffectiveContractInput(TemplateVersion templateVersion, Map<String, Object> effectiveData) {}
 
     @Transactional
-    PendingContract createPending(Long templateVersionId, Long memberId, Map<String, Object> data) {
+    PendingContract createInitial(Long templateVersionId, Long memberId, Long counterpartyId, Map<String, Object> data) {
         EffectiveContractInput input = prepareInput(templateVersionId, data);
-        Contract contract = contractRepository.save(new Contract(input.templateVersion(), memberId));
+        Contract contract = contractRepository.save(
+                new Contract(input.templateVersion(), memberId, counterpartyId));
         return new PendingContract(contract, input.templateVersion().getHtml(), input.effectiveData());
     }
 
     /**
-     * Shared by createPending and ContractService.previewContract — both need the same
+     * Shared by createInitial and ContractService.previewContract — both need the same
      * PUBLISHED check and the same "fill in registered defaults, then reject if anything
      * required is still missing" resolution, but preview must not create a Contract row.
      */
@@ -92,16 +94,30 @@ class ContractLifecycleService {
     }
 
     @Transactional
-    Contract markCompleted(Long contractId, String objectKey) {
+    Contract markPending(Long contractId, String objectKey) {
         Contract contract = getContract(contractId);
-        contract.markCompleted(objectKey);
+        contract.markPending(objectKey);
         return contract;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    Contract markFailed(Long contractId) {
+    Contract markGenerationFailed(Long contractId) {
         Contract contract = getContract(contractId);
-        contract.markFailed();
+        contract.markGenerationFailed();
+        return contract;
+    }
+
+    @Transactional
+    Contract approve(Long contractId, Long deciderId) {
+        Contract contract = getContract(contractId);
+        contract.approve(deciderId);
+        return contract;
+    }
+
+    @Transactional
+    Contract reject(Long contractId, Long deciderId, String reason) {
+        Contract contract = getContract(contractId);
+        contract.reject(deciderId, reason);
         return contract;
     }
 

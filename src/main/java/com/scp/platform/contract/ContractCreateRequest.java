@@ -6,6 +6,7 @@ import java.util.Map;
 
 public record ContractCreateRequest(
         @NotNull Long templateVersionId,
+        @NotNull Long counterpartyId,
         @NotEmpty Map<String, Object> data
 ) {
 }

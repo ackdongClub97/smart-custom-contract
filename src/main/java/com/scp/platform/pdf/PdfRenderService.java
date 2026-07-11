@@ -48,12 +48,26 @@ public class PdfRenderService {
         try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             PdfRendererBuilder builder = new PdfRendererBuilder();
             builder.useFastMode();
-            builder.withHtmlContent(renderedHtml, null);
+            builder.withHtmlContent(ensureSingleRootDocument(renderedHtml), null);
             builder.toStream(outputStream);
             builder.run();
             return outputStream.toByteArray();
         } catch (Exception e) {
             throw new PdfRenderException("PDF 생성에 실패했습니다.", e);
         }
+    }
+
+    /**
+     * OpenHTMLToPDF parses content as strict XML, which requires exactly one root element.
+     * Templates are typically authored as a bare content fragment (e.g. two sibling <p>
+     * tags with no wrapper) since that's what naturally comes out of typing raw HTML or
+     * uploading a .docx — wrapping in <html><body> here means authors don't need to think
+     * about full-document structure. Left alone if already a full document.
+     */
+    private String ensureSingleRootDocument(String html) {
+        if (html.stripLeading().regionMatches(true, 0, "<html", 0, 5)) {
+            return html;
+        }
+        return "<html><body>" + html + "</body></html>";
     }
 }
