@@ -21,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class TemplateVersionService {
 
     private static final String PUBLISHED_CACHE = "publishedTemplateVersions";
+    /** Single entry: the whole PUBLISHED list, not keyed per templateId (see listAllPublished). */
+    private static final String PUBLISHED_CACHE_KEY = "'all'";
 
     private final TemplateRepository templateRepository;
     private final TemplateVersionRepository templateVersionRepository;
@@ -73,7 +75,7 @@ public class TemplateVersionService {
      * TemplateVersion#updateValidityPeriod for why this stays open past PUBLISHED.
      */
     @Transactional
-    @CacheEvict(cacheNames = PUBLISHED_CACHE, key = "#versionId")
+    @CacheEvict(cacheNames = PUBLISHED_CACHE, key = PUBLISHED_CACHE_KEY)
     public TemplateVersion updateValidityPeriod(Long versionId, LocalDate validFrom, LocalDate validTo) {
         TemplateVersion version = getVersion(versionId);
         checkNoOverlap(version.getTemplate().getId(), version.getId(), validFrom, validTo);
@@ -127,7 +129,7 @@ public class TemplateVersionService {
      * logic, so both paths get the same single-ownership guarantee and cache eviction.
      */
     @Transactional
-    @CacheEvict(cacheNames = PUBLISHED_CACHE, key = "#versionId")
+    @CacheEvict(cacheNames = PUBLISHED_CACHE, key = PUBLISHED_CACHE_KEY)
     public TemplateVersion publish(Long versionId) {
         TemplateVersion version = getVersion(versionId);
         templateVersionRepository.findByTemplateIdAndStatus(version.getTemplate().getId(), TemplateVersionStatus.PUBLISHED)
@@ -137,23 +139,18 @@ public class TemplateVersionService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = PUBLISHED_CACHE, key = "#versionId")
+    @CacheEvict(cacheNames = PUBLISHED_CACHE, key = PUBLISHED_CACHE_KEY)
     public TemplateVersion archive(Long versionId) {
         TemplateVersion version = getVersion(versionId);
         version.archive();
         return version;
     }
 
-    @Cacheable(cacheNames = PUBLISHED_CACHE, key = "#templateId")
-    public TemplateVersion getPublishedVersion(Long templateId) {
-        return templateVersionRepository.findByTemplateIdAndStatus(templateId, TemplateVersionStatus.PUBLISHED)
-                .orElseThrow(() -> new IllegalArgumentException("PUBLISHED 버전이 없습니다. templateId=" + templateId));
-    }
-
     public List<TemplateVersion> listVersions(Long templateId) {
         return templateVersionRepository.findByTemplateIdOrderByVersionNoDesc(templateId);
     }
 
+    @Cacheable(cacheNames = PUBLISHED_CACHE, key = PUBLISHED_CACHE_KEY)
     public List<TemplateVersion> listAllPublished() {
         return templateVersionRepository.findAllPublished();
     }
